@@ -18,23 +18,18 @@
 
 #include "coop_mbot/mbot_base.hpp"
 #include "coop_mbot/messages.hpp"
-#include "rix/msg/geometry/Pose2DStamped.hpp"
-#include "rix/msg/geometry/Twist2DStamped.hpp"
-#include "rix/util/time.hpp"
 
-using rix::msg::geometry::Pose2DStamped;
-using rix::msg::geometry::Twist2DStamped;
 
 class MBot : public MBotBase {
    public:
     MBot(const std::string &port);
     ~MBot();
 
-    void set_callback(std::function<void(const Pose2DStamped &)> on_pose) override;
+    void set_callback(std::function<void(const pose &)> on_pose) override;
     bool ok() const override;
     void spin() override;
-    void drive(const Twist2DStamped &cmd) const override;
-    void drive_to(const Pose2DStamped &cmd) const override;
+    void drive(const twist &cmd) const override;
+    void drive_to(const pose &cmd) const override;
 
    private:
     std::thread timesync_thread;
@@ -52,10 +47,10 @@ class MBot : public MBotBase {
     mutable std::binary_semaphore controller_abort_semaphore;
 
     int robot_fd;
-    std::function<void(const Pose2DStamped &)> on_pose;
+    std::function<void(const pose &)> on_pose;
 
-    std::unique_ptr<Pose2DStamped> current_pose;
-    std::unique_ptr<Pose2DStamped> goal_pose;
+    std::unique_ptr<pose> current_pose;
+    std::unique_ptr<pose> goal_pose;
 
     bool is_connected;
     bool shutdown_flag;
