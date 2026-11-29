@@ -2,6 +2,8 @@
 
 #include <chrono>
 
+namespace coop_mbot {
+
 MBot::MBot(const std::string &port)
     : robot_fd(-1),
       port(port),
@@ -11,8 +13,8 @@ MBot::MBot(const std::string &port)
       controller_running(false),
       controller_start_semaphore(0),
       controller_abort_semaphore(0),
-      current_pose(std::make_unique<pose>()),
-      goal_pose(std::make_unique<pose>()) {
+      current_pose(std::make_unique<Pose2D>()),
+      goal_pose(std::make_unique<Pose2D>()) {
     robot_fd = open(this->port.c_str(), O_RDWR);
     if (robot_fd < 0) {
         std::cerr << "Failed to open the serial port." << std::endl;
@@ -61,21 +63,21 @@ void MBot::spin() {
     // Start controller thread
     controller_thread = std::thread(&MBot::controller, this);
 
-    twist stop_cmd;
+    Twist2D stop_cmd;
     drive(stop_cmd);
     reset_pose();
 }
 
 bool MBot::ok() const { return is_connected && !shutdown_flag; }
 
-void MBot::set_callback(std::function<void(const pose &)> on_pose) {
+void MBot::set_callback(std::function<void(const Pose2D &)> on_pose) {
     this->on_pose = on_pose;
 }
 
-void MBot::drive(const twist &cmd) const {
+void MBot::drive(const Twist2D &cmd) const {
     // Create Twist2D message
     serial_twist2D_t mbot_cmd;
-    mbot_cmd.utime = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
+    mbot_cmd.utime = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     mbot_cmd.vx = cmd.vx;
     mbot_cmd.vy = cmd.vy;
     mbot_cmd.wz = cmd.wz;
@@ -95,7 +97,7 @@ void MBot::drive(const twist &cmd) const {
     }
 }
 
-void MBot::drive_to(const pose &cmd) const {
+void MBot::drive_to(const Pose2D &cmd) const {
     goal_pose_mutex.lock();
     *goal_pose = cmd;
     goal_pose_mutex.unlock();
@@ -117,7 +119,7 @@ void MBot::shutdown() {
 
 void MBot::reset_pose() {
     serial_pose2D_t msg;
-    msg.utime = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
+    msg.utime = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     msg.x = 0;
     msg.y = 0;
     msg.theta = 0;
@@ -142,7 +144,7 @@ void MBot::timesync() {
     while (!shutdown_flag) {
         // Encode the timesync message
         serial_timestamp_t msg;
-        msg.utime = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::high_resolution_clock::now().time_since_epoch()).count();
+        msg.utime = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
         const size_t msg_size = sizeof(serial_timestamp_t) + ROS_PKG_LENGTH;
         uint8_t rospkt[msg_size];
         if (encode_msg((uint8_t *)&msg, sizeof(serial_timestamp_t), MBOT_TOPIC_ID::MBOT_TIMESYNC, rospkt, msg_size) < 0) {
@@ -225,7 +227,7 @@ void MBot::listener() {
 void MBot::controller() {
     const float kp_v = 0.6;
     const float kp_t = 1.2;
-    twist stop_cmd = {};
+    Twist2D stop_cmd = {};
     while (!shutdown_flag) {
         if (!controller_start_semaphore.try_acquire()) {
             usleep(1000);
@@ -241,37 +243,37 @@ void MBot::controller() {
                 break;
             }
 
-            pose current;
+            Pose2D current;
             current_pose_mutex.lock();
             current = *current_pose;
             current_pose_mutex.unlock();
 
-            pose goal;
+            Pose2D goal;
             goal_pose_mutex.lock();
             goal = *goal_pose;
             goal_pose_mutex.unlock();
 
-            float dx = goal.pose.x - current.pose.x;
-            float dy = goal.pose.y - current.pose.y;
-            float dt = goal.pose.theta - current.pose.theta;
+            float dx = goal.x - current.x;
+            float dy = goal.y - current.y;
+            float dt = goal.theta - current.theta;
 
             float mag = sqrt(dx * dx + dy * dy);
             bool reached_linear_goal = mag < 0.01;
             bool reached_angular_goal = fabs(dt) < M_PI / 360;
 
-            twist cmd;
-            cmd.vx = kp_v *  (cos(current.pose.theta) * dx + sin(current.pose.theta) * dy);
-            cmd.vy = kp_v * (-sin(current.pose.theta) * dx + cos(current.pose.theta) * dy);
+            Twist2D cmd;
+            cmd.vx = kp_v *  (cos(current.theta) * dx + sin(current.theta) * dy);
+            cmd.vy = kp_v * (-sin(current.theta) * dx + cos(current.theta) * dy);
             cmd.wz = kp_t * dt;
 
             if (reached_linear_goal && reached_angular_goal) {
                 drive(stop_cmd);
                 break;
             } else if (reached_linear_goal) {
-                cmd.twist.vx = 0.0;
-                cmd.twist.vy = 0.0;
+                cmd.vx = 0.0;
+                cmd.vy = 0.0;
             } else if (reached_angular_goal) {
-                cmd.twist.wz = 0.0;
+                cmd.wz = 0.0;
             }
 
             drive(cmd);
@@ -417,3 +419,5 @@ bool MBot::validate_message(uint8_t *header_data, uint8_t *msg, uint16_t msg_len
 
     return valid_message;
 }
+
+}  // namespace coop_mbot

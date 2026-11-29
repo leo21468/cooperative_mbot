@@ -19,17 +19,18 @@
 #include "coop_mbot/mbot_base.hpp"
 #include "coop_mbot/messages.hpp"
 
+namespace coop_mbot {
 
 class MBot : public MBotBase {
    public:
     MBot(const std::string &port);
     ~MBot();
 
-    void set_callback(std::function<void(const pose &)> on_pose) override;
+    void set_callback(std::function<void(const Pose2D &)> on_pose) override;
     bool ok() const override;
     void spin() override;
-    void drive(const twist &cmd) const override;
-    void drive_to(const pose &cmd) const override;
+    void drive(const Twist2D &cmd) const override;
+    void drive_to(const Pose2D &cmd) const override;
 
    private:
     std::thread timesync_thread;
@@ -47,10 +48,10 @@ class MBot : public MBotBase {
     mutable std::binary_semaphore controller_abort_semaphore;
 
     int robot_fd;
-    std::function<void(const pose &)> on_pose;
+    std::function<void(const Pose2D &)> on_pose;
 
-    std::unique_ptr<pose> current_pose;
-    std::unique_ptr<pose> goal_pose;
+    std::unique_ptr<Pose2D> current_pose;
+    std::unique_ptr<Pose2D> goal_pose;
 
     bool is_connected;
     bool shutdown_flag;
@@ -75,3 +76,5 @@ class MBot : public MBotBase {
     bool validate_message(uint8_t *header_data, uint8_t *msg, uint16_t msg_len,
                           char topic_msg_data_checksum) const;
 };
+
+}  // namespace coop_mbot
