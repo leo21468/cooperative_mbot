@@ -1,0 +1,5 @@
+# 操作员向 auctioneer 添加一个目标（场地坐标系）。返回分配到的 target_id。
+float64 x
+float64 y
+---
+uint32 target_id

@@ -1,0 +1,15 @@
+# Controller gains. Loaded by robot.launch.py; launch arguments override these.
+# /**/ matches the node in any namespace (/robot1, /robot2, ...).
+/**/waypoint_controller:
+  ros__parameters:
+    kp_v: 0.6
+    kp_t: 1.2
+    max_v: 0.2
+    min_v: 0.05
+    max_w: 0.8
+    linear_tolerance: 0.05
+    angular_tolerance: 0.10
+    hold_heading: false
+    goal_timeout: 60.0
+    map_frame: map
+    base_frame: base_link
