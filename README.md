@@ -1,26 +1,26 @@
-# ROB320 Final Project：Cooperative Target Detection and Navigation
+# ROB320 Final Project: Cooperative Target Detection and Navigation
 
-技术路线图（共享地图 + 竞价版） · 2026-11-30 · Liangzhao Chen, Yan Liang
+Technical roadmap (shared map + auction version) · 2026-11-30 · Liangzhao Chen, Yan Liang
 
-一台 MBot 先用 slam_toolbox 扫出场地地图，两台车各自用 AMCL 在同一张图上定位，于是 map 坐标系就是公共坐标系。操作员给出目标点后，每台车用自己地图上的 A* 路径长度出价，auctioneer 选最低价者，赢家沿路径开到目标前 0.3 m 停下。代码共 3 个 C++ 节点、5 个自定义消息、2 个自定义服务、15 个 gtest，覆盖 rubric 全部 100 分 + 自动化测试加分。A 负责车端（`coop_mbot`），B 负责协作逻辑（`coop_control`），接口包 `coop_interfaces` 已定稿。
+One MBot first maps the arena with slam_toolbox. Both robots then localize on that same map with AMCL, so the map frame is the common frame. When the operator gives a target, each robot bids the A* path length on its own copy of the map; the auctioneer picks the lowest bid, and the winner follows its path and stops 0.3 m in front of the target. The code has 3 C++ nodes, 5 custom messages, 2 custom services and 15 gtests, covering all 100 rubric points plus the automated-testing extra credit. A owns the robot side (`coop_mbot`), B owns the coordination logic (`coop_control`), and the interface package `coop_interfaces` is frozen.
 
-> 启动命令速查见 [docs/QUICKSTART.md](docs/QUICKSTART.md)。
+> For launch commands at a glance, see [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
-## 目录
+## Contents
 
-1. [系统概览](#系统概览)
-2. [三阶段流程](#三阶段流程)
-3. [代码实现了什么](#代码实现了什么)
-4. [自定义接口](#自定义接口coop_interfaces)
-5. [Rubric 对照](#rubric-对照)
-6. [分工](#分工)
-7. [风险与退路](#风险与退路)
+1. [System overview](#system-overview)
+2. [Three-phase workflow](#three-phase-workflow)
+3. [What the code implements](#what-the-code-implements)
+4. [Custom interfaces](#custom-interfaces-coop_interfaces)
+5. [Rubric mapping](#rubric-mapping)
+6. [Division of work](#division-of-work)
+7. [Risks and fallbacks](#risks-and-fallbacks)
 
-## 系统概览
+## System overview
 
-![系统结构 · 3 个自写 C++ 节点，4 条跨车话题，2 个本机服务](docs/system_overview.png)
+![System structure · 3 hand-written C++ nodes, 4 cross-robot topics, 2 on-robot services](docs/system_overview.png)
 
-每台车上跑两个自写节点（bidder、waypoint_controller）加 Nav2 的 AMCL；全场一个 auctioneer。跨车只传 4 条 `/coop/*` 话题，`go_to` 服务调用留在车内，所以一台车掉线不会卡住另一台。两台车的 `/odom`、`/tf`、`/map` 同名，必须保持只在本机可见。
+Each robot runs two of our nodes (bidder, waypoint_controller) plus Nav2's AMCL; there is one auctioneer for the whole arena. Only the 4 `/coop/*` topics cross between robots, and the `go_to` service call stays on the robot, so one robot dropping out never blocks the other. Both robots use the same names for `/odom`, `/tf` and `/map`, so these must stay visible only on their own machine.
 
 ```
 operator ──AddTarget srv──► auctioneer ──/coop/targets──► bidder(1)  bidder(2)
@@ -34,56 +34,56 @@ operator ──AddTarget srv──► auctioneer ──/coop/targets──► bi
                             auctioneer ◄──/coop/robot_status── bidder forwards
 ```
 
-## 三阶段流程
+## Three-phase workflow
 
-演示从空场地开始到赢家停在目标旁，分三步；① 只做一次，② 每次开机做，③ 每个目标做一次。
+The demo goes from an empty arena to the winner stopped next to the target in three steps: ① is done once, ② every time the robots boot, ③ once per target.
 
-| 阶段 | 谁 | 跑什么 | 产出 / 验收 |
+| Phase | Who | What runs | Output / acceptance |
 | --- | --- | --- | --- |
-| ① 建图（一次） | 一台车 | guide 的 lidar launch + `slam_toolbox_online_async_launch.py` + 键盘遥控绕场一圈；`ros2 run coop_mbot save_map.sh arena`；`scp` 给另一台车 | `~/maps/arena.yaml + .pgm`。地板上贴胶带标出地图原点（SLAM 启动时车的位置和朝向），之后所有起点都从这个标记量 |
-| ② 定位（每次开机） | 两台车各自 | lidar launch → `localization.launch.py map:=arena.yaml start_x:=… start_y:=… start_theta:=…`（map_server + AMCL，初始位姿直接从参数喂，不用在 RViz 点）→ `robot.launch.py robot_id:=N pose_source:=map cost_mode:=path` | `ros2 topic echo /robotN/status` 里 `localized: true`，x/y 与卷尺量的一致。先推车走几十厘米让 AMCL 收敛 |
-| ③ 竞价执行（每个目标） | 全场 | `coordinator.launch.py`（auctioneer，跑在 robot1 或笔记本）→ `ros2 service call /coop/add_target coop_interfaces/srv/AddTarget "{x: 1.0, y: 0.5}"` | 两车各出价（有地图用 A* 路径长度，否则直线）→ `ASSIGN target 1 -> robot 2` → 赢家沿路径开到目标前 0.3 m → `target 1 DONE`。换起点重复，赢家跟着变 |
+| ① Mapping (once) | One robot | The guide's lidar launch + `slam_toolbox_online_async_launch.py` + keyboard teleop around the arena; `ros2 run coop_mbot save_map.sh arena`; `scp` to the other robot | `~/maps/arena.yaml + .pgm`. Mark the map origin on the floor with tape (the robot's position and heading when SLAM started); every later start pose is measured from this mark |
+| ② Localization (every boot) | Each robot | lidar launch → `localization.launch.py map:=arena.yaml start_x:=… start_y:=… start_theta:=…` (map_server + AMCL; the initial pose comes straight from parameters, no clicking in RViz) → `robot.launch.py robot_id:=N pose_source:=map cost_mode:=path` | `ros2 topic echo /robotN/status` shows `localized: true` and x/y matching the tape measure. Push the robot a few tens of centimeters first so AMCL converges |
+| ③ Auction and execution (every target) | Whole arena | `coordinator.launch.py` (auctioneer, on robot1 or a laptop) → `ros2 service call /coop/add_target coop_interfaces/srv/AddTarget "{x: 1.0, y: 0.5}"` | Both robots bid (A* path length if a map is loaded, otherwise straight line) → `ASSIGN target 1 -> robot 2` → winner drives its path to 0.3 m in front of the target → `target 1 DONE`. Repeat from different start poses and the winner changes accordingly |
 
-演示加分点：在一台车和目标之间放一块泡沫板，直线更近的那台车因为路径更长而输掉，`TaskBid` 里同时带 `cost` 和 `straight_line`，录包后能画出两种出价的对比。
+Demo highlight: put a foam board between one robot and the target. The robot that is closer in a straight line loses because its path is longer. `TaskBid` carries both `cost` and `straight_line`, so after recording a bag we can plot the two kinds of bid against each other.
 
-## 代码实现了什么
+## What the code implements
 
-仓库 `cooperative_mbot` 有 4 个包；`coop_perception` 暂空，Day 6 才用。下表前 6 行是自己写的代码，后 4 行是集成和工具。
+The `cooperative_mbot` repo has 4 packages; `coop_perception` is empty for now and only used on Day 6. The first 6 rows below are our own code; the last 4 are integration and tooling.
 
-| 文件 | 做什么 | 关键设计决策 |
+| File | What it does | Key design decision |
 | --- | --- | --- |
-| `coop_control/src/auctioneer.cpp`（C++，从零写） | `add_target` 服务端：分配递增 `target_id`、存目标、在 `/coop/targets` 广播（transient_local，晚启动的 bidder 也能收到）。每 100 ms 检查：开标满 `bid_timeout`（1 s）后用 `select_winner` 选最低价，发 `/coop/assignments`。订 `/coop/robot_status`：赢家 REACHED → 目标 DONE；FAILED → 重新广播；无人出价 → 重播最多 5 次后放弃 | 全场唯一裁决者，所以每个目标只会分给一台车、只完成一次。它不需要地图和规划器，只会比大小 |
-| `coop_control/src/bidder.cpp`（C++） | 订本机 `status` 和 `/map`。收到目标：`localized=false` 或正在 MOVING 不出价；`cost_mode:=path` 时在本机地图上跑 A*，用路径长度出价，没地图或没路自动退回直线距离。收到分配且是自己：算目标前 0.3 m 的停靠点，把抽稀后的 A* 路径塞进 `GoTo.path`，调本机 `go_to`。把本机 `status` 转发到 `/coop/robot_status` | 代价由每台车用只有自己知道的信息算（本机地图、是否空闲）；跨车只走话题，服务调用不出车 |
-| `coop_control/include/coop_control/auction_core.hpp` | 纯函数：`select_winner`（最低价，平局取小 id）、`distance_cost`、`approach_point`、`heading_to`、`wrap_angle`、`inflate`（按机器人半径膨胀障碍）、`grid_path`（8 连通 A*，禁止切角，未知格当可通行）、`downsample` | 不依赖 ROS，bidder 和 auctioneer 共用，gtest 直接测 |
-| `coop_control/test/test_auction_core.cpp` | 15 个 gtest：赢家选择 4 个、距离 1 个、停靠点 2 个、角度 1 个、朝向 1 个、A* 5 个（空地长度 1.000、绕墙 > 2、封死无解、出界无解、膨胀挡住 1 格窄缝）、抽稀 1 个 | `colcon test` 一条命令跑完，是加分项的证据 |
-| `coop_mbot/src/waypoint_controller.cpp`（C++） | `go_to` 服务端：接收 `Waypoint[] path`，立即回 accepted。50 Hz 控制环：对当前航点做 P 控制（世界误差转到车体系，kp_v=0.6、kp_t=1.2，沿用 RIX 控制律），中间航点容差 0.10 m、终点 0.05 m；限速 0.2 m/s、最小速度 0.05 m/s 顶住开环轮子的死区；60 s 没到 → FAILED。`pose_source:=map` 从 TF 查 `map→base_link`，`:=odom` 订 `/odom` 并用 `start_*` 参数换算。5 Hz 发 `status`，`localized` = 位姿 1 s 内刷新过 | 串口、timesync、`messages.hpp` 全部删除：Pico 已由 micro-ROS 提供 `/odom` `/cmd_vel`。控制律移植自我们自己的 RIX 代码，其余是新写的 |
-| `coop_mbot/scripts/fake_base.py` | 虚拟底盘：订 `cmd_vel` 积分发 `odom`，`slip=0.9` 模拟轮子走不够 | 没车时整条链路能在一台电脑上跑 |
-| `coop_mbot/launch/robot.launch.py` | 一台车的全部：`robot_id`、`start_*`、`pose_source`、`cost_mode`、`fake`、`use_slam`；节点放 `/robotN`，真车时 `odom`/`cmd_vel` 重映射到全局，bidder 的 `map` 重映射到 `/map` | 同一套代码靠参数区分两台车 |
-| `coop_mbot/launch/localization.launch.py` + `config/amcl.yaml` | `nav2_map_server` + `nav2_amcl`（全向运动模型 `OmniMotionModel`）+ lifecycle manager 自动激活；初始位姿来自 `start_x/y/theta` 参数 | 只用 Nav2 的定位，不用它的导航栈（guide 说没在这台全向底盘上跑通） |
-| `coop_mbot/scripts/save_map.sh` | 包装 `map_saver_cli`，存到 `~/maps/<name>` | 阶段 ① 的最后一步 |
-| `coop_control/launch/coordinator.launch.py`、`sim.launch.py`、`scripts/mock_controller.py`、`scripts/record_bag.sh` | 起 auctioneer；一台电脑起两台假车（`controller:=mock` 用 B 的假控制器，`:=real` 用 A 的控制器 + fake_base）；录所有 `/coop` 话题 | 两人不依赖硬件、不依赖对方就能各自测 |
+| `coop_control/src/auctioneer.cpp` (C++, written from scratch) | `add_target` server: assigns an incrementing `target_id`, stores the target, broadcasts it on `/coop/targets` (transient_local, so late-starting bidders still receive it). Every 100 ms: once bidding has been open for `bid_timeout` (1 s), picks the lowest bid with `select_winner` and publishes `/coop/assignments`. Subscribes to `/coop/robot_status`: winner REACHED → target DONE; FAILED → rebroadcast; no bids → rebroadcast up to 5 times, then give up | The single arbiter for the whole arena, so each target goes to exactly one robot and is completed exactly once. It needs no map or planner; it only compares numbers |
+| `coop_control/src/bidder.cpp` (C++) | Subscribes to the local `status` and `/map`. On a target: no bid if `localized=false` or currently MOVING; with `cost_mode:=path`, runs A* on the local map and bids the path length, automatically falling back to straight-line distance if there is no map or no path. On an assignment to itself: computes the approach point 0.3 m in front of the target, puts the downsampled A* path into `GoTo.path` and calls the local `go_to`. Forwards the local `status` to `/coop/robot_status` | Each robot computes its cost from information only it has (its own map, whether it is idle); only topics cross robots, service calls never leave the robot |
+| `coop_control/include/coop_control/auction_core.hpp` | Pure functions: `select_winner` (lowest bid, ties go to the smaller id), `distance_cost`, `approach_point`, `heading_to`, `wrap_angle`, `inflate` (inflate obstacles by the robot radius), `grid_path` (8-connected A*, no corner cutting, unknown cells treated as free), `downsample` | No ROS dependency; shared by bidder and auctioneer and tested directly by gtest |
+| `coop_control/test/test_auction_core.cpp` | 15 gtests: winner selection ×4, distance ×1, approach point ×2, angle ×1, heading ×1, A* ×5 (open-field length 1.000, around a wall > 2, fully blocked → no path, out of bounds → no path, inflation blocks a 1-cell gap), downsampling ×1 | Runs with one `colcon test` command; this is the evidence for the extra credit |
+| `coop_mbot/src/waypoint_controller.cpp` (C++) | `go_to` server: takes `Waypoint[] path` and replies accepted immediately. 50 Hz control loop: P control on the current waypoint (world error rotated into the body frame, kp_v=0.6, kp_t=1.2, same control law as RIX); tolerance 0.10 m for intermediate waypoints, 0.05 m for the last; speed capped at 0.2 m/s, minimum speed 0.05 m/s to overcome the dead zone of the open-loop wheels; not there after 60 s → FAILED. `pose_source:=map` looks up `map→base_link` from TF; `:=odom` subscribes to `/odom` and transforms with the `start_*` parameters. Publishes `status` at 5 Hz; `localized` = pose refreshed within the last 1 s | Serial port, timesync and `messages.hpp` all removed: the Pico already provides `/odom` and `/cmd_vel` through micro-ROS. The control law is ported from our own RIX code; everything else is new |
+| `coop_mbot/scripts/fake_base.py` | Virtual base: subscribes to `cmd_vel`, integrates and publishes `odom`; `slip=0.9` simulates wheels undershooting | Lets the whole chain run on one computer without a robot |
+| `coop_mbot/launch/robot.launch.py` | Everything for one robot: `robot_id`, `start_*`, `pose_source`, `cost_mode`, `fake`, `use_slam`; nodes go under `/robotN`; on a real robot `odom`/`cmd_vel` are remapped to the global topics, and the bidder's `map` is remapped to `/map` | The same code serves both robots, distinguished only by parameters |
+| `coop_mbot/launch/localization.launch.py` + `config/amcl.yaml` | `nav2_map_server` + `nav2_amcl` (omnidirectional motion model `OmniMotionModel`) + lifecycle manager for auto-activation; initial pose from the `start_x/y/theta` parameters | Uses only Nav2's localization, not its navigation stack (the guide says it has not been made to work on this omni base) |
+| `coop_mbot/scripts/save_map.sh` | Wraps `map_saver_cli`, saves to `~/maps/<name>` | Last step of phase ① |
+| `coop_control/launch/coordinator.launch.py`, `sim.launch.py`, `scripts/mock_controller.py`, `scripts/record_bag.sh` | Starts the auctioneer; starts two fake robots on one computer (`controller:=mock` uses B's mock controller, `:=real` uses A's controller + fake_base); records all `/coop` topics | Each of us can test without hardware and without depending on the other |
 
-## 自定义接口（coop_interfaces）
+## Custom interfaces (coop_interfaces)
 
-已定稿。改任何一个字段必须两人同意并单独提交。坐标一律 map 坐标系，米和弧度。
+Frozen. Changing any field requires agreement from both of us and a separate commit. All coordinates are in the map frame, in meters and radians.
 
-| 名称 | 类型 | 谁发给谁 | 范围 |
+| Name | Type | From → to | Scope |
 | --- | --- | --- | --- |
-| `/coop/targets` | TargetObservation | auctioneer → 所有 bidder | 跨车 |
-| `/coop/bids` | TaskBid | bidder → auctioneer | 跨车 |
-| `/coop/assignments` | TaskAssignment | auctioneer → 所有 bidder | 跨车 |
-| `/coop/robot_status` | RobotStatus | bidder 转发 → auctioneer | 跨车 |
-| `/robotN/status` | RobotStatus | waypoint_controller → 本车 bidder | 本机 |
-| `/robotN/go_to` | GoTo 服务 | 本车 bidder 调用 waypoint_controller | 本机 |
-| `/coop/add_target` | AddTarget 服务 | 操作员命令行调用 auctioneer | auctioneer 所在机器 |
-| `/map`、`/tf`、`/odom`、`/cmd_vel`、`/scan` | 标准消息 | map_server、AMCL、底盘、lidar 与 controller/bidder 之间 | 本机 |
+| `/coop/targets` | TargetObservation | auctioneer → all bidders | Cross-robot |
+| `/coop/bids` | TaskBid | bidder → auctioneer | Cross-robot |
+| `/coop/assignments` | TaskAssignment | auctioneer → all bidders | Cross-robot |
+| `/coop/robot_status` | RobotStatus | bidder forwards → auctioneer | Cross-robot |
+| `/robotN/status` | RobotStatus | waypoint_controller → this robot's bidder | Local |
+| `/robotN/go_to` | GoTo service | this robot's bidder calls waypoint_controller | Local |
+| `/coop/add_target` | AddTarget service | operator calls the auctioneer from the command line | Machine running the auctioneer |
+| `/map`, `/tf`, `/odom`, `/cmd_vel`, `/scan` | Standard messages | Between map_server, AMCL, base, lidar and controller/bidder | Local |
 
 ```
-# TargetObservation.msg   一个待分配的目标
+# TargetObservation.msg   a target waiting to be assigned
 uint32 target_id
 float64 x
 float64 y
-uint8 reporter_id        # 0 = 操作员手动给定
+uint8 reporter_id        # 0 = given manually by the operator
 
 # TaskBid.msg
 uint8 EUCLID=0
@@ -91,12 +91,12 @@ uint8 PATH=1
 uint32 target_id
 uint8 robot_id
 uint8 cost_type
-float64 cost             # 米，越小越好
-float64 straight_line    # 总是填，报告里对比两种出价
+float64 cost             # meters, lower is better
+float64 straight_line    # always filled; used in the report to compare the two kinds of bid
 
 # TaskAssignment.msg
 uint32 target_id
-uint8 robot_id           # 赢家
+uint8 robot_id           # winner
 float64 x
 float64 y
 
@@ -107,7 +107,7 @@ uint8 REACHED=2
 uint8 FAILED=3
 uint8 robot_id
 uint8 state
-bool localized           # false 时 bidder 不出价
+bool localized           # when false, the bidder does not bid
 uint32 target_id
 float64 x
 float64 y
@@ -120,7 +120,7 @@ float64 theta
 
 # GoTo.srv
 uint32 target_id
-Waypoint[] path          # 沿路径走，停在最后一点
+Waypoint[] path          # follow the path, stop at the last point
 ---
 bool accepted
 string message
@@ -132,82 +132,82 @@ float64 y
 uint32 target_id
 ```
 
-## Rubric 对照
+## Rubric mapping
 
-100 分全部由已写好的文件覆盖；加分项的 gtest 也已在仓库里。演示录像里把"怎么证明"一列都跑一遍。
+All 100 points are covered by files already written; the gtests for extra credit are also in the repo. In the demo video, run through everything in the "How to prove it" column.
 
-| Rubric | 分 | 由什么拿分 | 演示时怎么证明 |
+| Rubric | Points | What earns it | How to prove it in the demo |
 | --- | --- | --- | --- |
-| 1. 原创包 + 至少一个从零写的 C++ 节点 + launch 文件 | 40 | `coop_control/src/auctioneer.cpp`：项目独有的拍卖逻辑，没有任何现成节点可以改出来。另有 `bidder.cpp`（A* 出价）和 `waypoint_controller.cpp`（路径跟踪，控制律移植自我们自己的 RIX 代码，报告里如实写）。launch：`robot.launch.py`、`coordinator.launch.py`、`sim.launch.py` | `ros2 launch coop_control sim.launch.py` 一条命令起全部；`ros2 node list` 看到 auctioneer 和两组 bidder/controller |
-| 2. 集成现有 ROS 2 包 | 15 | `slam_toolbox`（建图，`robot.launch.py use_slam:=true` 包含它的 launch）；`nav2_map_server` + `nav2_amcl`（`localization.launch.py`，自己的 `amcl.yaml` 配全向模型） | 展示存好的 `arena.pgm`；Foxglove 里看 AMCL 粒子云收敛、`/robotN/status` 的 x/y 跟卷尺一致 |
-| 3. 自定义 .msg / .srv | 15 | `coop_interfaces`：5 个 msg（TargetObservation、TaskBid、TaskAssignment、RobotStatus、Waypoint）+ 2 个 srv（GoTo、AddTarget），全部在节点间实际使用 | `ros2 interface show coop_interfaces/msg/TaskBid`；`ros2 topic echo /coop/bids` 看到 cost_type 和两种代价 |
-| 4. 话题发布 / 订阅，传有意义的信息 | 15 | bidder 发 `/coop/bids`，auctioneer 订；auctioneer 发 `/coop/targets`、`/coop/assignments`，bidder 订；controller 发 `status`，bidder 订并转发 | `ros2 topic echo /coop/assignments` 在换起点后赢家 robot_id 变化 |
-| 5. 服务 client + server | 15 | **GoTo**：server 在 `waypoint_controller.cpp`，client 在 `bidder.cpp`（中标后调）。**AddTarget**：server 在 `auctioneer.cpp`，client 是操作员命令行 | `ros2 service call /coop/add_target …` 触发整条链；日志里 `go_to target 1: accepted` |
-| 加分：高级特性（自动化测试） | 最多 5 | `test/test_auction_core.cpp` 15 个 gtest，`ament_add_gtest` 接入 colcon | `colcon test --packages-select coop_control && colcon test-result --verbose` 全绿 |
-| 加分：Demo Day | 5 | 视系里是否举办 | — |
+| 1. Original package + at least one C++ node written from scratch + launch files | 40 | `coop_control/src/auctioneer.cpp`: auction logic unique to this project that no existing node could be adapted into. Also `bidder.cpp` (A* bidding) and `waypoint_controller.cpp` (path following; control law ported from our own RIX code, stated honestly in the report). Launch: `robot.launch.py`, `coordinator.launch.py`, `sim.launch.py` | `ros2 launch coop_control sim.launch.py` starts everything in one command; `ros2 node list` shows the auctioneer and two bidder/controller pairs |
+| 2. Integrate existing ROS 2 packages | 15 | `slam_toolbox` (mapping; `robot.launch.py use_slam:=true` includes its launch); `nav2_map_server` + `nav2_amcl` (`localization.launch.py`, with our own `amcl.yaml` configuring the omni model) | Show the saved `arena.pgm`; in Foxglove, watch the AMCL particle cloud converge and the x/y in `/robotN/status` agree with the tape measure |
+| 3. Custom .msg / .srv | 15 | `coop_interfaces`: 5 msgs (TargetObservation, TaskBid, TaskAssignment, RobotStatus, Waypoint) + 2 srvs (GoTo, AddTarget), all actually used between nodes | `ros2 interface show coop_interfaces/msg/TaskBid`; `ros2 topic echo /coop/bids` shows cost_type and both costs |
+| 4. Topic publish / subscribe carrying meaningful information | 15 | bidder publishes `/coop/bids`, auctioneer subscribes; auctioneer publishes `/coop/targets` and `/coop/assignments`, bidder subscribes; controller publishes `status`, bidder subscribes and forwards | `ros2 topic echo /coop/assignments`: the winning robot_id changes after changing start poses |
+| 5. Service client + server | 15 | **GoTo**: server in `waypoint_controller.cpp`, client in `bidder.cpp` (called after winning). **AddTarget**: server in `auctioneer.cpp`, client is the operator's command line | `ros2 service call /coop/add_target …` triggers the whole chain; the log shows `go_to target 1: accepted` |
+| Extra credit: advanced feature (automated tests) | Up to 5 | `test/test_auction_core.cpp`, 15 gtests, wired into colcon with `ament_add_gtest` | `colcon test --packages-select coop_control && colcon test-result --verbose` all green |
+| Extra credit: Demo Day | 5 | Depends on whether the department holds one | — |
 
-报告里对"为什么用竞价而不是中央算距离"的回答：每台车用只有自己知道的信息出价——本机地图上的路径长度、是否已定位、是否空闲；auctioneer 不需要地图和规划器；加第三台车不用改 auctioneer。
+Our answer in the report to "why an auction instead of computing distances centrally": each robot bids with information only it has (path length on its own map, whether it is localized, whether it is idle); the auctioneer needs no map or planner; adding a third robot requires no change to the auctioneer.
 
-## 分工
+## Division of work
 
-按包划分所有权：A 负责单车能力（`coop_mbot`，每天要上车），B 负责多车协作（`coop_control`，Day 4 前不需要车），两边只通过 `coop_interfaces` 相连。建议 Yan 做 A、Liangzhao 做 B（RIX 控制器的移植提交是 Yan 做的）；工作量相近，想换也可以。所有节点已有初稿，两人的工作是编译、核对、上车调参和补异常处理，不是从零写。
+Ownership is split by package: A owns single-robot capability (`coop_mbot`, on the robot every day), B owns multi-robot coordination (`coop_control`, no robot needed before Day 4), and the two sides connect only through `coop_interfaces`. Suggested: Yan takes A and Liangzhao takes B (Yan made the RIX controller port commit); the workloads are similar and swapping is fine. Every node already has a first draft, so the work for both of us is building, reviewing, tuning on the robot and adding error handling, not writing from scratch.
 
-| | A：车端 | B：协作逻辑 |
+| | A: robot side | B: coordination logic |
 | --- | --- | --- |
-| 包 | `coop_mbot` | `coop_control` |
-| 节点 | waypoint_controller、fake_base | auctioneer、bidder、mock_controller |
-| 其他 | robot.launch.py、localization.launch.py + amcl.yaml、save_map.sh、场地地图、跨车通信方案 | auction_core + gtest、coordinator/sim.launch.py、record_bag.sh、数据分析脚本 |
-| 对方没做完时怎么测 | `ros2 service call /robot1/go_to …` 手动调，fake_base 代替真车 | `sim.launch.py controller:=mock` 用 mock_controller 代替 A 的控制器 |
-| 硬件 | 每天上车 | Day 4 起 |
+| Package | `coop_mbot` | `coop_control` |
+| Nodes | waypoint_controller, fake_base | auctioneer, bidder, mock_controller |
+| Other | robot.launch.py, localization.launch.py + amcl.yaml, save_map.sh, arena map, cross-robot communication setup | auction_core + gtest, coordinator/sim.launch.py, record_bag.sh, data analysis script |
+| How to test before the other side is done | Call `ros2 service call /robot1/go_to …` by hand, with fake_base in place of the real robot | `sim.launch.py controller:=mock` uses mock_controller in place of A's controller |
+| Hardware | On the robot every day | From Day 4 |
 
-### 两人一起
+### Together
 
-- [ ] Day 1 上午，1 小时：在一台车上 `colcon build` 三个包，跑通 `sim.launch.py controller:=mock` + `add_target`；接口包冻结并合进 main
-- [ ] Day 2 晚上，15 分钟：`sim.launch.py`（A 的控制器 + fake_base）全链路在一台电脑上跑通
-- [ ] Day 4：两台真车联调。验收：同一张地图上两车都 `localized: true`；换三组起点，每次赢家都是路径更短的车，并停在目标前 0.3 m ± 0.1 m
-- [ ] Day 5：正式录制。至少 10 次试验（含 3 次有挡板），录包，记录分配是否正确、停止位置误差、完成时间、两种出价的差异
-- [ ] Day 6：缓冲。Day 4 验收通过后才做：B 做多目标排队，A 做 `coop_perception` 的 AprilTag/LiDAR 目标发现
-- [ ] Day 7：README（启动命令、rubric 对照表）、报告、清理仓库（空的 `coop_perception` 删掉），冻结代码
+- [ ] Day 1 morning, 1 hour: `colcon build` all three packages on one robot, get `sim.launch.py controller:=mock` + `add_target` working; freeze the interface package and merge it into main
+- [ ] Day 2 evening, 15 minutes: full chain of `sim.launch.py` (A's controller + fake_base) working on one computer
+- [ ] Day 4: two-robot integration. Acceptance: both robots `localized: true` on the same map; over three sets of start poses, the winner is always the robot with the shorter path and stops 0.3 m ± 0.1 m in front of the target
+- [ ] Day 5: final recording. At least 10 trials (3 with the board), record bags, log whether the assignment was correct, stopping position error, completion time, and the difference between the two kinds of bid
+- [ ] Day 6: buffer. Only after Day 4 acceptance passes: B does multi-target queuing, A does AprilTag/LiDAR target detection in `coop_perception`
+- [ ] Day 7: README (launch commands, rubric table), report, repo cleanup (delete the empty `coop_perception`), code freeze
 
-### A 的任务
+### A's tasks
 
-- [ ] Day 1：上车确认 `/odom`、`/cmd_vel`、`/scan` 在发；`ros2 run tf2_tools view_frames` 记下底盘 frame 名（`base_link` 还是 `base_footprint`），不对就改 `amcl.yaml` 和 `controller.yaml`；`ros2 pkg list | grep nav2_amcl` 确认 AMCL 装了
-- [ ] Day 1：跨车通信实验——两台车互发 `demo_nodes_cpp` 的 talker/listener，试 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` + 同一 `ROS_DOMAIN_ID`，当天定下方案并问助教
-- [ ] Day 2：`pose_source:=odom` 下真车按 `go_to` 走 3 个航点。验收：每个误差 ≤ 5 cm，不振荡；调 `kp_v`、`max_v`、`min_v`
-- [ ] Day 2：阶段 ①：扫图、`save_map.sh arena`、胶带标原点、把地图拷到另一台车
-- [ ] Day 3：阶段 ②：`localization.launch.py` 跑通，`pose_source:=map` 下 `go_to` 还能准确到点。验收：`localized: true`，从地图上两个已知点出发到同一目标，停止位置相差 ≤ 10 cm
-- [ ] Day 3：按选定方案配好跨车通信，在另一台车上能 `echo /coop/robot_status`
+- [ ] Day 1: on the robot, confirm `/odom`, `/cmd_vel` and `/scan` are publishing; run `ros2 run tf2_tools view_frames` and note the base frame name (`base_link` or `base_footprint`); if it is wrong, fix `amcl.yaml` and `controller.yaml`; confirm AMCL is installed with `ros2 pkg list | grep nav2_amcl`
+- [ ] Day 1: cross-robot communication test: run `demo_nodes_cpp` talker/listener between the two robots, try `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` + the same `ROS_DOMAIN_ID`; settle on an approach the same day and ask the TA
+- [ ] Day 2: with `pose_source:=odom`, drive the real robot through 3 waypoints via `go_to`. Acceptance: each error ≤ 5 cm, no oscillation; tune `kp_v`, `max_v`, `min_v`
+- [ ] Day 2: phase ①: map the arena, `save_map.sh arena`, tape the origin, copy the map to the other robot
+- [ ] Day 3: phase ②: get `localization.launch.py` working, and `go_to` still reaches points accurately with `pose_source:=map`. Acceptance: `localized: true`; starting from two known points on the map and driving to the same target, the stopping positions differ by ≤ 10 cm
+- [ ] Day 3: set up cross-robot communication using the chosen approach; `echo /coop/robot_status` works on the other robot
 
-### B 的任务
+### B's tasks
 
-- [ ] Day 1：`colcon test` 全绿；读懂 `auction_core.hpp` 和 `auctioneer.cpp`，给 `select_winner` 加 2 个自己想到的边界测试
-- [ ] Day 2：`sim.launch.py controller:=mock`：换起点赢家跟着变，平局 id 小的赢，连续加 3 个目标都能完成
-- [ ] Day 2：用任一张地图起 `nav2_map_server`，验证 `cost_mode:=path` 的 A* 出价和 `GoTo.path` 里的航点合理；调 `inflation_radius`、`waypoint_stride`
-- [ ] Day 3：异常路径实测：杀掉一个 bidder 看重播；让 mock 报 FAILED 看重拍；两车同时 MOVING 时加目标看排队行为
-- [ ] Day 3：写 `analyze_bag.py`：从包里读 `/coop/bids` 和 `/coop/assignments`，输出每次试验的赢家、两种代价、从 add_target 到 REACHED 的时间
-- [ ] Day 4 起：联调时负责记录和录包
+- [ ] Day 1: `colcon test` all green; understand `auction_core.hpp` and `auctioneer.cpp`; add 2 edge-case tests of your own for `select_winner`
+- [ ] Day 2: `sim.launch.py controller:=mock`: the winner changes with start pose, ties go to the smaller id, 3 targets added in a row all complete
+- [ ] Day 2: start `nav2_map_server` with any map and check that `cost_mode:=path` A* bids and the waypoints in `GoTo.path` are reasonable; tune `inflation_radius`, `waypoint_stride`
+- [ ] Day 3: test failure paths: kill a bidder and watch the rebroadcast; make mock report FAILED and watch the re-auction; add a target while both robots are MOVING and watch the queuing behavior
+- [ ] Day 3: write `analyze_bag.py`: read `/coop/bids` and `/coop/assignments` from a bag and output, per trial, the winner, both costs, and the time from add_target to REACHED
+- [ ] From Day 4: responsible for logging and recording bags during integration
 
-### 解耦规则
+### Decoupling rules
 
-- 目录就是所有权：A 只改 `coop_mbot/`，B 只改 `coop_control/`。
-- 改 `coop_interfaces` 必须两人同意，单独提交。
-- 每天收工时 main 必须能编译，`sim.launch.py` 能跑。
-- 固定碰头三次：Day 1 上午、Day 2 晚上、Day 4 联调。
-- Day 4 之后不加新功能，除非必做部分已经录好。
+- Directory = ownership: A only edits `coop_mbot/`, B only edits `coop_control/`.
+- Changes to `coop_interfaces` need agreement from both of us and a separate commit.
+- At the end of each day, main must build and `sim.launch.py` must run.
+- Three fixed meetings: Day 1 morning, Day 2 evening, Day 4 integration.
+- No new features after Day 4 unless the required parts are already recorded.
 
-## 风险与退路
+## Risks and fallbacks
 
-每个风险都有一个不改代码、只换参数的退路；全部触发也还能拿满 rubric。
+Every risk has a fallback that changes only parameters, not code; even if all of them trigger, we still get full rubric points.
 
-| 风险 | 什么时候知道 | 退路 |
+| Risk | When we find out | Fallback |
 | --- | --- | --- |
-| 跨车通信不通（guide 说车上 ROS 默认只和本机通信） | Day 1 | 一台真车 + 同一块 Pi 上 `robot.launch.py robot_id:=2 fake:=true`；竞价逻辑、服务、消息全部照常演示 |
-| AMCL 不收敛或漂（全向底盘、lidar 7 Hz、开环里程计） | Day 3 | `pose_source:=odom` + 卷尺量的 `start_x/y/theta`，地图只用来展示和算 A*（A* 在 odom 位姿上近距离仍然可用） |
-| frame 名不是 `base_link` | Day 1 | 改 `amcl.yaml` 的 `base_frame_id` 和 `controller.yaml` 的 `base_frame` |
-| `nav2_amcl` 没装或不好用 | Day 1 | `slam_toolbox` 的 localization 模式加载存好的序列化地图，同样发 `map→odom`；再不行就上一行 |
-| 两台 Pi 同时跑 lidar + AMCL 耗电，低压断数据 | Day 4 | 换满电电池再开始；演示前不开 Foxglove；AMCL 粒子数降到 300–800 |
-| 开环轮子走不准，终点振荡 | Day 2 | 放宽 `linear_tolerance` 到 0.08，降 `kp_v`，升 `min_v` |
-| A* 路径贴墙 | Day 2 | 加大 `inflation_radius`（车半径 + 10 cm） |
-| 摄像头不稳（guide 自己说的） | — | 目标默认由操作员 `add_target` 给定；自动检测只在 Day 6 有余力时做 |
+| Cross-robot communication doesn't work (the guide says ROS on the robot only talks to itself by default) | Day 1 | One real robot + `robot.launch.py robot_id:=2 fake:=true` on the same Pi; auction logic, services and messages are all demonstrated as usual |
+| AMCL doesn't converge or drifts (omni base, 7 Hz lidar, open-loop odometry) | Day 3 | `pose_source:=odom` + tape-measured `start_x/y/theta`; the map is used only for display and A* (A* on odom poses still works over short distances) |
+| Frame name is not `base_link` | Day 1 | Change `base_frame_id` in `amcl.yaml` and `base_frame` in `controller.yaml` |
+| `nav2_amcl` not installed or doesn't work well | Day 1 | `slam_toolbox` in localization mode loading the saved serialized map, which also publishes `map→odom`; failing that, the row above |
+| Two Pis running lidar + AMCL drain the battery; low voltage drops data | Day 4 | Start with fully charged batteries; don't open Foxglove before the demo; reduce AMCL particles to 300–800 |
+| Open-loop wheels are inaccurate, oscillation at the goal | Day 2 | Relax `linear_tolerance` to 0.08, lower `kp_v`, raise `min_v` |
+| A* paths hug walls | Day 2 | Increase `inflation_radius` (robot radius + 10 cm) |
+| Camera unreliable (the guide says so itself) | — | Targets are given by the operator via `add_target` by default; automatic detection only on Day 6 if there is time |
 
-最小可交付版本（以上全部触发）：一台真车 + 一台虚拟车、odom 定位、直线出价、手动给目标——仍然有 3 个 C++ 节点、7 个自定义接口、话题、服务、slam_toolbox 建的图和 gtest。
+Minimum deliverable (all of the above triggered): one real robot + one virtual robot, odom localization, straight-line bids, targets given by hand. That still has 3 C++ nodes, 7 custom interfaces, topics, services, a map built with slam_toolbox, and gtests.
