@@ -1,4 +1,4 @@
-# 操作员向 auctioneer 添加一个目标（场地坐标系）。返回分配到的 target_id。
+# Operator adds a target to the auctioneer (arena map frame). Returns the assigned target_id.
 float64 x
 float64 y
 ---

@@ -1,5 +1,5 @@
-# 一个待分配的目标（场地坐标系，米）
+# A target waiting to be assigned (arena map frame, meters)
 uint32 target_id
 float64 x
 float64 y
-uint8 reporter_id      # 0 = 操作员手动给定，否则为发现它的 robot_id
+uint8 reporter_id      # 0 = given manually by the operator, otherwise the robot_id that found it
