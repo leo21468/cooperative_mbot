@@ -73,6 +73,15 @@ public:
     timeout_ = declare_parameter<double>("goal_timeout", 60.0);   // s -> FAILED
     wp_tol_  = declare_parameter<double>("waypoint_tolerance", 0.10); // looser for intermediate points
     pose_max_age_ = declare_parameter<double>("pose_max_age", 1.0);   // s; older -> localized=false
+    pose_lost_timeout_ = declare_parameter<double>("pose_lost_timeout", 3.0);  // s without pose while MOVING -> FAILED
+
+    // In map mode the map frame already IS the shared frame; applying start_* on top
+    // would shift the pose a second time.
+    if (pose_source_ == "map" && (start_x_ != 0.0 || start_y_ != 0.0 || start_th_ != 0.0)) {
+      RCLCPP_WARN(get_logger(), "pose_source=map: ignoring start_* (%.2f, %.2f, %.2f); "
+                  "pass the start pose to localization.launch.py instead", start_x_, start_y_, start_th_);
+      start_x_ = start_y_ = start_th_ = 0.0;
+    }
 
     cmd_pub_    = create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
     status_pub_ = create_publisher<RobotStatus>("status", 10);
@@ -127,6 +136,7 @@ private:
     if (req->path.empty()) { res->accepted = false; res->message = "empty path"; return; }
     path_ = req->path;
     wp_idx_ = 0;
+    pose_lost_ = false;
     target_id_ = req->target_id;
     state_ = RobotStatus::MOVING;
     goal_start_ = now();
@@ -144,6 +154,26 @@ private:
     std::lock_guard<std::mutex> lk(mtx_);
     if (pose_source_ == "map") update_pose_from_tf();
     if (state_ != RobotStatus::MOVING || !have_pose_) return;
+
+    // Never drive on a stale pose: stop and wait for it to come back; give up after
+    // pose_lost_timeout so the auctioneer can re-auction the target.
+    if (!localized()) {
+      stop();
+      if (!pose_lost_) {
+        pose_lost_ = true;
+        pose_lost_since_ = now();
+        RCLCPP_WARN(get_logger(), "robot %d: pose stale, stopping", robot_id_);
+      } else if ((now() - pose_lost_since_).seconds() > pose_lost_timeout_) {
+        state_ = RobotStatus::FAILED;
+        pose_lost_ = false;
+        RCLCPP_WARN(get_logger(), "robot %d: pose lost for %.1f s, FAILED", robot_id_, pose_lost_timeout_);
+      }
+      return;
+    }
+    if (pose_lost_) {
+      pose_lost_ = false;
+      RCLCPP_INFO(get_logger(), "robot %d: pose back, resuming", robot_id_);
+    }
 
     if ((now() - goal_start_).seconds() > timeout_) {
       stop(); state_ = RobotStatus::FAILED;
@@ -208,7 +238,9 @@ private:
   double x_ = 0, y_ = 0, th_ = 0;
   std::vector<Waypoint> path_;
   size_t wp_idx_ = 0;
-  double wp_tol_, pose_max_age_;
+  double wp_tol_, pose_max_age_, pose_lost_timeout_;
+  bool pose_lost_ = false;
+  rclcpp::Time pose_lost_since_{0, 0, RCL_ROS_TIME};
   rclcpp::Time pose_stamp_{0, 0, RCL_ROS_TIME};
   uint32_t target_id_ = 0;
   uint8_t state_ = RobotStatus::IDLE;

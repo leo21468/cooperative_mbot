@@ -11,5 +11,6 @@
     angular_tolerance: 0.10
     hold_heading: false
     goal_timeout: 60.0
+    pose_lost_timeout: 3.0     # s without a fresh pose while MOVING -> FAILED (robot stops immediately)
     map_frame: map
     base_frame: base_link
