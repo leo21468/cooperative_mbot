@@ -15,6 +15,7 @@ from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node, PushRosNamespace
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -27,9 +28,9 @@ def generate_launch_description():
 
     common = {
         'robot_id': robot_id,
-        'start_x': LaunchConfiguration('start_x'),
-        'start_y': LaunchConfiguration('start_y'),
-        'start_theta': LaunchConfiguration('start_theta'),
+        'start_x': ParameterValue(LaunchConfiguration('start_x'), value_type=float),
+        'start_y': ParameterValue(LaunchConfiguration('start_y'), value_type=float),
+        'start_theta': ParameterValue(LaunchConfiguration('start_theta'), value_type=float),
         'pose_source': pose_source,
     }
     params_file = PathJoinSubstitution([FindPackageShare('coop_mbot'), 'config', 'controller.yaml'])
