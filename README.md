@@ -163,6 +163,7 @@ Ownership is split by package: A owns single-robot capability (`coop_mbot`, on t
 ### Together
 
 - [ ] Day 1 morning, 1 hour: `colcon build` all three packages on one robot, get `sim.launch.py controller:=mock` + `add_target` working; freeze the interface package and merge it into main
+  - Done 12-02: all three packages build on robot 1, `colcon test` 16/16 green, mock sim + `add_target` works. Still open: merge into main.
 - [ ] Day 2 evening, 15 minutes: full chain of `sim.launch.py` (A's controller + fake_base) working on one computer
 - [ ] Day 4: two-robot integration. Acceptance: both robots `localized: true` on the same map; over three sets of start poses, the winner is always the robot with the shorter path and stops 0.3 m ± 0.1 m in front of the target
 - [ ] Day 5: final recording. At least 10 trials (3 with the board), record bags, log whether the assignment was correct, stopping position error, completion time, and the difference between the two kinds of bid
@@ -171,12 +172,18 @@ Ownership is split by package: A owns single-robot capability (`coop_mbot`, on t
 
 ### A's tasks
 
-- [ ] Day 1: on the robot, confirm `/odom`, `/cmd_vel` and `/scan` are publishing; run `ros2 run tf2_tools view_frames` and note the base frame name (`base_link` or `base_footprint`); if it is wrong, fix `amcl.yaml` and `controller.yaml`; confirm AMCL is installed with `ros2 pkg list | grep nav2_amcl`
-- [ ] Day 1: cross-robot communication test: run `demo_nodes_cpp` talker/listener between the two robots, try `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` + the same `ROS_DOMAIN_ID`; settle on an approach the same day and ask the TA
+- [x] Day 1: on the robot, confirm `/odom`, `/cmd_vel` and `/scan` are publishing; run `ros2 run tf2_tools view_frames` and note the base frame name (`base_link` or `base_footprint`); if it is wrong, fix `amcl.yaml` and `controller.yaml`; confirm AMCL is installed with `ros2 pkg list | grep nav2_amcl`
+  - Result: all three topics publish. The firmware publishes `odom → base_footprint`; the bringup launch adds `base_footprint → base_link → lidar_link`, so `base_link` is correct as long as bringup runs first. `nav2_amcl`, `nav2_map_server`, `slam_toolbox` are installed.
+- [x] Day 1: cross-robot communication test: run `demo_nodes_cpp` talker/listener between the two robots, try `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` + the same `ROS_DOMAIN_ID`; settle on an approach the same day and ask the TA
+  - Result: the campus Wi-Fi blocks multicast (`ros2 multicast send/receive` fails), so automatic discovery does not work. What works: `SUBNET` + `ROS_DOMAIN_ID=42` + `ROS_STATIC_PEERS=<other robot's IP>` on both robots (tested with a `/chat` topic). IPs come from DHCP and can change; check with `hostname -I`.
 - [ ] Day 2: with `pose_source:=odom`, drive the real robot through 3 waypoints via `go_to`. Acceptance: each error ≤ 5 cm, no oscillation; tune `kp_v`, `max_v`, `min_v`
+  - In progress: measured on robot 1 that 0.12 m/s does not move the wheels and 0.15 m/s does (all directions), so `min_v` 0.16 and `max_v` 0.25. With the old `min_v` the robot stalled short of the goal, stayed MOVING, and so ignored new targets. Re-measure after charging, and on robot 2.
 - [ ] Day 2: phase ①: map the arena, `save_map.sh arena`, tape the origin, copy the map to the other robot
 - [ ] Day 3: phase ②: get `localization.launch.py` working, and `go_to` still reaches points accurately with `pose_source:=map`. Acceptance: `localized: true`; starting from two known points on the map and driving to the same target, the stopping positions differ by ≤ 10 cm
 - [ ] Day 3: set up cross-robot communication using the chosen approach; `echo /coop/robot_status` works on the other robot
+- [ ] Day 3: two-robot view: a small node in `coop_mbot` that turns `/coop/robot_status`, `/coop/targets` and `/coop/assignments` into Foxglove markers (one arrow per robot, a dot per target, a line from winner to target), so one Foxglove window shows robot 1's map and lidar with both robots and the auction on top. Build and test it in `sim.launch.py` first; on hardware it only uses the `/coop/*` topics
+- [ ] Day 4 (before integration): put everything on both robots in the same `ROS_DOMAIN_ID` (42), including the bringup and the MBot driver. Only `ROS_AUTOMATIC_DISCOVERY_RANGE` (`LOCALHOST` vs `SUBNET`) should separate the robots' private topics. Otherwise a controller in domain 42 cannot reach the driver's `/cmd_vel` in domain 0, and one Foxglove bridge cannot see both the map and the `/coop/*` topics. Find where the driver is started and how its domain is set
+- [x] Extra: `click_to_target.py`: click a point (`/clicked_point`) or pose (`/goal_pose`) in Foxglove or RViz to call `/coop/add_target`. Clicks outside the `map` frame are ignored (`-p frame:=odom` for testing before there is a map)
 
 ### B's tasks
 
@@ -184,6 +191,7 @@ Ownership is split by package: A owns single-robot capability (`coop_mbot`, on t
 - [ ] Day 2: `sim.launch.py controller:=mock`: the winner changes with start pose, ties go to the smaller id, 3 targets added in a row all complete
 - [ ] Day 2: start `nav2_map_server` with any map and check that `cost_mode:=path` A* bids and the waypoints in `GoTo.path` are reasonable; tune `inflation_radius`, `waypoint_stride`
 - [ ] Day 3: test failure paths: kill a bidder and watch the rebroadcast; make mock report FAILED and watch the re-auction; add a target while both robots are MOVING and watch the queuing behavior
+  - Seen on robot 1 (12-02): a target added while the only robot is MOVING gets no bids (`bid_when_busy` is false), and the auctioneer gives up after 5 rebroadcasts (~6 s), so the target is lost rather than queued. Also, a target that FAILED is re-auctioned with no limit and can go back to the same robot that just failed it
 - [ ] Day 3: write `analyze_bag.py`: read `/coop/bids` and `/coop/assignments` from a bag and output, per trial, the winner, both costs, and the time from add_target to REACHED
 - [ ] From Day 4: responsible for logging and recording bags during integration
 
@@ -201,7 +209,7 @@ Every risk has a fallback that changes only parameters, not code; even if all of
 
 | Risk | When we find out | Fallback |
 | --- | --- | --- |
-| Cross-robot communication doesn't work (the guide says ROS on the robot only talks to itself by default) | Day 1 | One real robot + `robot.launch.py robot_id:=2 fake:=true` on the same Pi; auction logic, services and messages are all demonstrated as usual |
+| Cross-robot communication doesn't work (the guide says ROS on the robot only talks to itself by default). Update 12-02: multicast is blocked on campus Wi-Fi, but `ROS_STATIC_PEERS` works | Day 1 | One real robot + `robot.launch.py robot_id:=2 fake:=true` on the same Pi; auction logic, services and messages are all demonstrated as usual |
 | AMCL doesn't converge or drifts (omni base, 7 Hz lidar, open-loop odometry) | Day 3 | `pose_source:=odom` + tape-measured `start_x/y/theta`; the map is used only for display and A* (A* on odom poses still works over short distances) |
 | Frame name is not `base_link` | Day 1 | Change `base_frame_id` in `amcl.yaml` and `base_frame` in `controller.yaml` |
 | `nav2_amcl` not installed or doesn't work well | Day 1 | `slam_toolbox` in localization mode loading the saved serialized map, which also publishes `map→odom`; failing that, the row above |
