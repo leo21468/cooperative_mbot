@@ -4,8 +4,8 @@
   ros__parameters:
     kp_v: 0.6
     kp_t: 1.2
-    max_v: 0.2
-    min_v: 0.05
+    max_v: 0.25                # raised so there is room above min_v
+    min_v: 0.16                # measured: 0.12 m/s does not move the wheels, 0.15 does (all directions)
     max_w: 0.8
     linear_tolerance: 0.05
     angular_tolerance: 0.10
