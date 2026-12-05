@@ -21,7 +21,7 @@ ament_target_dependencies(bidder rclcpp nav_msgs coop_interfaces)
 install(TARGETS auctioneer bidder DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/mock_controller.py scripts/record_bag.sh scripts/analyze_bag.py DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include)
-install(DIRECTORY launch maps DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY config launch maps DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
