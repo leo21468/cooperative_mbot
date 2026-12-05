@@ -10,11 +10,13 @@
 //
 // cost_mode:=euclid  -> bid = straight-line distance, go_to gets one waypoint
 // cost_mode:=path    -> bid = A* path length on the map, go_to gets the path
-//                       (falls back to euclid when there is no map or no path)
+//                       (euclid until the map arrives; no bid when the map has no path)
+// Both costs end at the stop point `standoff` before the target, so they compare fairly.
 // Cross-robot traffic is topics only; the GoTo service call never leaves the robot.
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 
@@ -44,8 +46,7 @@ public:
     cost_mode_ = declare_parameter<std::string>("cost_mode", "euclid");   // euclid | path
     standoff_  = declare_parameter<double>("standoff", 0.3);
     inflate_   = declare_parameter<double>("inflation_radius", 0.20);     // robot radius + margin
-    stride_    = declare_parameter<int>("waypoint_stride", 10);           // cells between waypoints
-    bid_when_busy_ = declare_parameter<bool>("bid_when_busy", false);
+    stride_    = declare_parameter<int>("waypoint_stride", 10);           // max cells between waypoints
 
     auto latched = rclcpp::QoS(10).transient_local().reliable();
     status_sub_ = create_subscription<RobotStatus>("status", 10,
@@ -82,19 +83,23 @@ private:
   }
 
   // ---------- planning helper ----------
-  // Returns the waypoints to drive and the cost to bid. Falls back to a straight line.
-  std::pair<std::vector<Point>, double> plan(const Point &me, const Point &target, uint8_t &type) {
-    const Point goal = coop_control::approach_point(me, target, standoff_);
+  // The waypoints to drive and the cost to bid; both end `standoff` before the target.
+  // path mode with a map: A* path length, or nullopt (no bid) when no stop point is reachable.
+  // Falling back to the straight line there would let a robot behind a wall underbid everyone.
+  // euclid mode, or path mode before the map arrives: straight line to the stop point.
+  std::optional<coop_control::PathPlan> plan(const Point &me, const Point &target, uint8_t &type) {
     if (cost_mode_ == "path" && have_map_) {
-      if (auto p = coop_control::grid_path(grid_, me, goal, inflate_)) {
-        type = TaskBid::PATH;
-        auto wps = coop_control::downsample(*p, static_cast<size_t>(stride_));
-        return {wps, coop_control::path_length(*p)};
-      }
-      RCLCPP_WARN(get_logger(), "no grid path to (%.2f, %.2f), using straight line", goal.x, goal.y);
+      type = TaskBid::PATH;
+      auto p = coop_control::plan_to_standoff(grid_, me, target, standoff_, inflate_, stride_ * grid_.res);
+      if (!p) RCLCPP_WARN(get_logger(), "robot %u: no path to within %.2f m of (%.2f, %.2f)",
+                          robot_id_, standoff_, target.x, target.y);
+      return p;
     }
+    if (cost_mode_ == "path")
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "cost_mode=path but no map yet, using straight line");
     type = TaskBid::EUCLID;
-    return {{goal}, coop_control::distance_cost(me, target)};
+    const Point goal = coop_control::approach_point(me, target, standoff_);
+    return coop_control::PathPlan{{goal}, coop_control::distance_cost(me, goal)};
   }
 
   // ---------- auction ----------
@@ -103,17 +108,18 @@ private:
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "robot %u not localized, not bidding", robot_id_);
       return;
     }
-    if (status_.state == RobotStatus::MOVING && !bid_when_busy_) return;
+    if (status_.state == RobotStatus::MOVING) return;   // busy: the auctioneer would skip us anyway
     if (done_.count(t->target_id)) return;
 
     const Point me{status_.x, status_.y}, tgt{t->x, t->y};
-    uint8_t type; auto [wps, cost] = plan(me, tgt, type);
-    (void)wps;
+    uint8_t type; auto p = plan(me, tgt, type);
+    if (!p) return;   // cannot get there: no bid
     TaskBid b;
     b.target_id = t->target_id; b.robot_id = robot_id_;
-    b.cost_type = type; b.cost = cost;
+    b.cost_type = type; b.cost = p->cost;
     b.straight_line = coop_control::distance_cost(me, tgt);
     bid_pub_->publish(b);
+    bid_on_.insert(t->target_id);
     RCLCPP_INFO(get_logger(), "robot %u bids %.3f (%s, straight %.3f) on target %u", robot_id_, b.cost,
                 type == TaskBid::PATH ? "path" : "euclid", b.straight_line, b.target_id);
   }
@@ -121,11 +127,23 @@ private:
   void assign_cb(const TaskAssignment::SharedPtr a) {
     if (a->robot_id != robot_id_) return;
     if (done_.count(a->target_id) || current_ == a->target_id) return;
-    if (!goto_client_->wait_for_service(1s)) { RCLCPP_ERROR(get_logger(), "go_to not available"); return; }
+    // Only act on auctions we took part in. /coop/assignments is latched, so a restarted bidder
+    // would otherwise receive and drive to old assignments.
+    if (!bid_on_.count(a->target_id)) return;
+    if (!goto_client_->wait_for_service(1s)) {
+      RCLCPP_ERROR(get_logger(), "go_to not available");
+      report_failed(a->target_id);
+      return;
+    }
 
     const Point me{status_.x, status_.y}, tgt{a->x, a->y};
-    uint8_t type; auto [wps, cost] = plan(me, tgt, type);
-    (void)cost;
+    uint8_t type; auto p = plan(me, tgt, type);
+    if (!p) {   // e.g. the map changed since we bid: report FAILED so the auctioneer re-auctions
+      RCLCPP_ERROR(get_logger(), "robot %u won target %u but has no path", robot_id_, a->target_id);
+      report_failed(a->target_id);
+      return;
+    }
+    const auto &wps = p->waypoints;
     auto req = std::make_shared<GoTo::Request>();
     req->target_id = a->target_id;
     for (size_t i = 0; i < wps.size(); ++i) {
@@ -139,21 +157,29 @@ private:
       auto r = f.get();
       RCLCPP_INFO(get_logger(), "go_to target %u: %s (%s)", id, r->accepted ? "accepted" : "REJECTED",
                   r->message.c_str());
-      if (!r->accepted) current_ = 0;
+      if (!r->accepted) { current_ = 0; report_failed(id); }
     });
     RCLCPP_INFO(get_logger(), "robot %u WON target %u, %zu waypoints", robot_id_, a->target_id, wps.size());
+  }
+
+  // Tell the auctioneer we cannot do this target, so it re-auctions it without us.
+  void report_failed(uint32_t target_id) {
+    RobotStatus s = status_;
+    s.robot_id = robot_id_; s.state = RobotStatus::FAILED; s.target_id = target_id;
+    fwd_pub_->publish(s);
+    RCLCPP_WARN(get_logger(), "robot %u reports FAILED on target %u", robot_id_, target_id);
   }
 
   uint8_t robot_id_;
   std::string cost_mode_;
   double standoff_, inflate_;
   int stride_;
-  bool bid_when_busy_;
   bool have_status_ = false, have_map_ = false;
   RobotStatus status_;
   coop_control::Grid grid_;
   uint32_t current_ = 0;
   std::set<uint32_t> done_;
+  std::set<uint32_t> bid_on_;   // targets this bidder has bid on
 
   rclcpp::Subscription<RobotStatus>::SharedPtr status_sub_;
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
