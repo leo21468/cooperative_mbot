@@ -120,6 +120,7 @@ private:
     b.cost_type = type; b.cost = p->cost;
     b.straight_line = coop_control::distance_cost(me, tgt);
     bid_pub_->publish(b);
+    bid_on_.insert(t->target_id);
     RCLCPP_INFO(get_logger(), "robot %u bids %.3f (%s, straight %.3f) on target %u", robot_id_, b.cost,
                 type == TaskBid::PATH ? "path" : "euclid", b.straight_line, b.target_id);
   }
@@ -127,15 +128,20 @@ private:
   void assign_cb(const TaskAssignment::SharedPtr a) {
     if (a->robot_id != robot_id_) return;
     if (done_.count(a->target_id) || current_ == a->target_id) return;
-    if (!goto_client_->wait_for_service(1s)) { RCLCPP_ERROR(get_logger(), "go_to not available"); return; }
+    // Only act on auctions we took part in. /coop/assignments is latched, so a restarted bidder
+    // would otherwise receive and drive to old assignments.
+    if (!bid_on_.count(a->target_id)) return;
+    if (!goto_client_->wait_for_service(1s)) {
+      RCLCPP_ERROR(get_logger(), "go_to not available");
+      report_failed(a->target_id);
+      return;
+    }
 
     const Point me{status_.x, status_.y}, tgt{a->x, a->y};
     uint8_t type; auto p = plan(me, tgt, type);
     if (!p) {   // e.g. the map changed since we bid: report FAILED so the auctioneer re-auctions
-      RCLCPP_ERROR(get_logger(), "robot %u won target %u but has no path, reporting FAILED", robot_id_, a->target_id);
-      RobotStatus s = status_;
-      s.robot_id = robot_id_; s.state = RobotStatus::FAILED; s.target_id = a->target_id;
-      fwd_pub_->publish(s);
+      RCLCPP_ERROR(get_logger(), "robot %u won target %u but has no path", robot_id_, a->target_id);
+      report_failed(a->target_id);
       return;
     }
     const auto &wps = p->waypoints;
@@ -152,9 +158,17 @@ private:
       auto r = f.get();
       RCLCPP_INFO(get_logger(), "go_to target %u: %s (%s)", id, r->accepted ? "accepted" : "REJECTED",
                   r->message.c_str());
-      if (!r->accepted) current_ = 0;
+      if (!r->accepted) { current_ = 0; report_failed(id); }
     });
     RCLCPP_INFO(get_logger(), "robot %u WON target %u, %zu waypoints", robot_id_, a->target_id, wps.size());
+  }
+
+  // Tell the auctioneer we cannot do this target, so it re-auctions it without us.
+  void report_failed(uint32_t target_id) {
+    RobotStatus s = status_;
+    s.robot_id = robot_id_; s.state = RobotStatus::FAILED; s.target_id = target_id;
+    fwd_pub_->publish(s);
+    RCLCPP_WARN(get_logger(), "robot %u reports FAILED on target %u", robot_id_, target_id);
   }
 
   uint8_t robot_id_;
@@ -167,6 +181,7 @@ private:
   coop_control::Grid grid_;
   uint32_t current_ = 0;
   std::set<uint32_t> done_;
+  std::set<uint32_t> bid_on_;   // targets this bidder has bid on
 
   rclcpp::Subscription<RobotStatus>::SharedPtr status_sub_;
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;

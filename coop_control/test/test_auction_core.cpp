@@ -58,6 +58,16 @@ TEST(SelectWinner, MultiRobotTieIsOrderIndependent) {
   } while (std::next_permutation(bids.begin(), bids.end(), by_id));
 }
 
+// The auctioneer drops bids from robots that are busy or already failed this target.
+TEST(EligibleBids, ExcludedRobotsCannotWin) {
+  const std::vector<Bid> bids{{1, 0.5}, {2, 1.0}, {3, 2.0}};
+  auto w = select_winner(eligible_bids(bids, {1}));          // robot 1 busy
+  ASSERT_TRUE(w.has_value());
+  EXPECT_EQ(w->robot_id, 2);
+  EXPECT_EQ(eligible_bids(bids, {}).size(), 3u);
+  EXPECT_FALSE(select_winner(eligible_bids(bids, {1, 2, 3})).has_value());   // nobody left: queue
+}
+
 TEST(DistanceCost, Euclidean) {
   EXPECT_DOUBLE_EQ(distance_cost({0, 0}, {3, 4}), 5.0);
   EXPECT_DOUBLE_EQ(distance_cost({1, 1}, {1, 1}), 0.0);

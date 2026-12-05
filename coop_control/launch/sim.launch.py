@@ -23,7 +23,9 @@ def mock_robot(rid, x, y, use_mock):
     return GroupAction([
         PushRosNamespace(f'robot{rid}'),
         Node(package='coop_control', executable='mock_controller.py', name='mock_controller',
-             output='screen', parameters=[{'robot_id': rid, 'start_x': x, 'start_y': y}]),
+             output='screen', parameters=[{
+                 'robot_id': rid, 'start_x': x, 'start_y': y,
+                 'travel_time': ParameterValue(LaunchConfiguration('travel_time'), value_type=float)}]),
         Node(package='coop_control', executable='bidder', name='bidder', output='screen',
              parameters=[{
                  'robot_id': rid,
@@ -70,6 +72,7 @@ def generate_launch_description():
         DeclareLaunchArgument('map', default_value='', description='map yaml for map_server; empty = no map'),
         DeclareLaunchArgument('inflation_radius', default_value='0.20', description='mock bidders only'),
         DeclareLaunchArgument('waypoint_stride', default_value='10', description='mock bidders only'),
+        DeclareLaunchArgument('travel_time', default_value='3.0', description='mock: seconds per target'),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(PathJoinSubstitution(
             [FindPackageShare('coop_control'), 'launch', 'coordinator.launch.py']))),
         map_server(),

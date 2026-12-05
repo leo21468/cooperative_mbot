@@ -11,6 +11,7 @@
 #include <limits>
 #include <optional>
 #include <queue>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -37,6 +38,14 @@ inline std::optional<Bid> select_winner(const std::vector<Bid> &bids) {
     }
   }
   return best;
+}
+
+/// Bids from robots not in `excluded` (busy with another target, or already failed this one).
+inline std::vector<Bid> eligible_bids(const std::vector<Bid> &bids, const std::set<uint8_t> &excluded) {
+  std::vector<Bid> out;
+  for (const auto &b : bids)
+    if (!excluded.count(b.robot_id)) out.push_back(b);
+  return out;
 }
 
 inline double distance_cost(const Point &a, const Point &b) {
