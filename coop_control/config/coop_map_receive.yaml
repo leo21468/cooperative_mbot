@@ -1,0 +1,11 @@
+# Robot 2 only: /coop/map from the shared domain 42 -> its local /map (no map_server on robot 2).
+# Its AMCL and bidder wait for the map; this bridge keeps a copy, so robot 1 may go offline later.
+#   ros2 run domain_bridge domain_bridge $(ros2 pkg prefix coop_control)/share/coop_control/config/coop_map_receive.yaml
+name: coop_map_receive
+from_domain: 0
+to_domain: 42
+topics:
+  /coop/map:
+    type: nav_msgs/msg/OccupancyGrid
+    reversed: true
+    remap: /map
