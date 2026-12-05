@@ -1,0 +1,5 @@
+# Operator adds a target to the auctioneer (arena map frame). Returns the assigned target_id.
+float64 x
+float64 y
+---
+uint32 target_id

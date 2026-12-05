@@ -1,0 +1,7 @@
+# Drive along `path` (map frame), stopping at the last waypoint. The controller
+# answers at once; progress is reported on its `status` topic.
+uint32 target_id
+coop_interfaces/Waypoint[] path
+---
+bool accepted
+string message
