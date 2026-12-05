@@ -79,7 +79,14 @@ show the path bid overruling the straight-line distance.
   ros2 launch coop_control sim.launch.py r2_x:=2.0           # or controller:=mock
   ros2 service call /coop/add_target coop_interfaces/srv/AddTarget "{x: 1.5, y: 0.0}"
   ```
-  (no map in sim, so bids are euclid; to test A* in sim run `nav2_map_server` with any saved map).
+  A* bids in sim, on the test arena with one board (robot 1 is closer in a straight line, robot 2 wins on path length):
+  ```bash
+  ros2 launch coop_control sim.launch.py controller:=mock cost_mode:=path \
+    map:=$(ros2 pkg prefix coop_control)/share/coop_control/maps/board_demo.yaml \
+    r1_x:=0.0 r1_y:=0.0 r2_x:=3.6 r2_y:=0.6
+  ros2 service call /coop/add_target coop_interfaces/srv/AddTarget "{x: 1.6, y: 0.0}"
+  ```
+  `map:=` accepts any saved map yaml; `inflation_radius:=` and `waypoint_stride:=` tune the mock bidders.
 
 ### Cross-robot discovery (Day 1 test)
 The robot's ROS only talks to itself by default. In the terminals that run `robot.launch.py` and
