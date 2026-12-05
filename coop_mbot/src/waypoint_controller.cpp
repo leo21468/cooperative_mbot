@@ -34,6 +34,10 @@
 #include "coop_interfaces/msg/waypoint.hpp"
 #include "coop_interfaces/srv/go_to.hpp"
 
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
 using namespace std::chrono_literals;
 using RobotStatus = coop_interfaces::msg::RobotStatus;
 using GoTo = coop_interfaces::srv::GoTo;
@@ -253,7 +257,25 @@ private:
   rclcpp::TimerBase::SharedPtr ctrl_timer_, status_timer_;
 };
 
+// This node publishes the robot's /cmd_vel, so it must only ever talk to its own robot.
+// A terminal with leftover `export ROS_STATIC_PEERS=<other robot>` / SUBNET made the other
+// robot's motor driver obey these commands. Cross-robot traffic goes through domain 42 only.
+// (Set COOP_ALLOW_REMOTE_DISCOVERY=1 to skip this, e.g. for a deliberate laptop test.)
+static void keep_discovery_local() {
+  const char *allow = std::getenv("COOP_ALLOW_REMOTE_DISCOVERY");
+  if (allow && std::string(allow) == "1") return;
+  const char *peers = std::getenv("ROS_STATIC_PEERS");
+  const char *range = std::getenv("ROS_AUTOMATIC_DISCOVERY_RANGE");
+  if ((peers && *peers) || !range || std::string(range) != "LOCALHOST") {
+    std::fprintf(stderr, "[waypoint_controller] ignoring ROS_STATIC_PEERS='%s' / ROS_AUTOMATIC_DISCOVERY_RANGE='%s': "
+                         "using LOCALHOST so /cmd_vel stays on this robot\n", peers ? peers : "", range ? range : "");
+    unsetenv("ROS_STATIC_PEERS");
+    setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST", 1);
+  }
+}
+
 int main(int argc, char **argv) {
+  keep_discovery_local();
   rclcpp::init(argc, argv);
   rclcpp::spin(std::make_shared<WaypointController>());
   rclcpp::shutdown();

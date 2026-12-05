@@ -28,6 +28,7 @@ A* to each), big clusters are split into ~0.6 m pieces, and bigger pieces get a 
   ros2 launch coop_mbot fast_explore.launch.py
 """
 import math
+import os
 
 import numpy as np
 from scipy import ndimage
@@ -467,7 +468,21 @@ class FastExplorer(Node):
         self.goal_pub.publish(mk)
 
 
+def keep_discovery_local():
+    """Robot-local node: never discover the other robot (see waypoint_controller.cpp)."""
+    if os.environ.get('COOP_ALLOW_REMOTE_DISCOVERY') == '1':
+        return
+    peers = os.environ.get('ROS_STATIC_PEERS', '')
+    rng = os.environ.get('ROS_AUTOMATIC_DISCOVERY_RANGE', '')
+    if peers or rng != 'LOCALHOST':
+        print(f"[fast_explorer] ignoring ROS_STATIC_PEERS='{peers}' / ROS_AUTOMATIC_DISCOVERY_RANGE='{rng}': "
+              'using LOCALHOST so this stays on this robot', flush=True)
+        os.environ.pop('ROS_STATIC_PEERS', None)
+        os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
+
+
 def main():
+    keep_discovery_local()
     rclpy.init()
     node = FastExplorer()
     try:

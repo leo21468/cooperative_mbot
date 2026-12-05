@@ -13,7 +13,7 @@ Stop: Ctrl+C here, then `ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist 
 Foxglove (display frame "map"): /map, /scan, /explore/path, /explore/goal.
 """
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
@@ -35,6 +35,12 @@ def generate_launch_description():
         DeclareLaunchArgument('share_to', default_value='',
                               description="robot 2's IP: send the saved map there as a topic; '' = don't"),
         DeclareLaunchArgument('domain', default_value='42', description='shared ROS domain for /coop/*'),
+
+        # Robot-local nodes must never see the other robot: a terminal with leftover
+        # `export ROS_STATIC_PEERS=...` made robot 2's motors obey robot 1's /cmd_vel.
+        SetEnvironmentVariable('ROS_DOMAIN_ID', '0'),
+        SetEnvironmentVariable('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST'),
+        SetEnvironmentVariable('ROS_STATIC_PEERS', ''),
 
         IncludeLaunchDescription(PythonLaunchDescriptionSource(PathJoinSubstitution(
             [FindPackageShare('mbot_navigation'), 'launch', 'slam_toolbox_online_async_launch.py']))),
