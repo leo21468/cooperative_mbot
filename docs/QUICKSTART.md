@@ -105,6 +105,7 @@ ros2 topic echo /robot1/status
 ros2 service call /robot1/go_to coop_interfaces/srv/GoTo "{target_id: 99, path: [{x: 0.5, y: 0.0, theta: 0.0}]}"
 ros2 topic info -v /cmd_vel          # make sure teleop is NOT also publishing
 ros2 run coop_control record_bag.sh trial_01
+ros2 run coop_control analyze_bag.py trial_01 trial_02 --csv results.csv   # one row per target
 ```
 
 ## Tuning
