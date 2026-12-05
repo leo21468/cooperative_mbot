@@ -1,7 +1,10 @@
 // gtest for the pure auction functions (extra credit: automated tests).
 //   colcon test --packages-select coop_control && colcon test-result --verbose
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <vector>
 #include "coop_control/auction_core.hpp"
 
 using namespace coop_control;
@@ -27,6 +30,32 @@ TEST(SelectWinner, SingleBid) {
   auto w = select_winner({{7, 3.0}});
   ASSERT_TRUE(w.has_value());
   EXPECT_EQ(w->robot_id, 7);
+}
+
+// A robot with a broken pose (NaN from AMCL/TF) must never win, whatever the bid order.
+TEST(SelectWinner, IgnoresNonFiniteCosts) {
+  const double nan = std::nan("");
+  const double inf = std::numeric_limits<double>::infinity();
+  for (const auto &bids : std::vector<std::vector<Bid>>{
+           {{1, nan}, {2, 0.5}}, {{2, 0.5}, {1, nan}}, {{1, inf}, {2, 0.5}}}) {
+    auto w = select_winner(bids);
+    ASSERT_TRUE(w.has_value());
+    EXPECT_EQ(w->robot_id, 2);
+    EXPECT_DOUBLE_EQ(w->cost, 0.5);
+  }
+  EXPECT_FALSE(select_winner({{1, nan}, {2, inf}}).has_value());  // all invalid -> re-broadcast
+}
+
+// Three or more robots: the lowest cost wins and ties go to the smaller id in any input order.
+TEST(SelectWinner, MultiRobotTieIsOrderIndependent) {
+  auto by_id = [](const Bid &a, const Bid &b) { return a.robot_id < b.robot_id; };
+  std::vector<Bid> bids{{1, 1.0}, {2, 2.0}, {3, 1.0}};
+  do {
+    auto w = select_winner(bids);
+    ASSERT_TRUE(w.has_value());
+    EXPECT_EQ(w->robot_id, 1);
+    EXPECT_DOUBLE_EQ(w->cost, 1.0);
+  } while (std::next_permutation(bids.begin(), bids.end(), by_id));
 }
 
 TEST(DistanceCost, Euclidean) {

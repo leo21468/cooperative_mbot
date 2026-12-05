@@ -26,10 +26,12 @@ struct Point {
   double y;
 };
 
-/// Lowest cost wins; ties go to the smaller robot_id. nullopt if there are no bids.
+/// Lowest cost wins; ties go to the smaller robot_id. Non-finite costs (NaN/inf, e.g. from a
+/// broken pose) are ignored. nullopt if there are no valid bids.
 inline std::optional<Bid> select_winner(const std::vector<Bid> &bids) {
   std::optional<Bid> best;
   for (const auto &b : bids) {
+    if (!std::isfinite(b.cost)) continue;
     if (!best || b.cost < best->cost || (b.cost == best->cost && b.robot_id < best->robot_id)) {
       best = b;
     }
