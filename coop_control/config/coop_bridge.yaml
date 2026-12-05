@@ -1,7 +1,8 @@
-# domain_bridge config, the same on EACH robot: only the four /coop/* topics cross between the
+# domain_bridge config, the same on EACH robot: only the /coop/* topics below cross between the
 # robot's local domain 0 (MBot driver, robot.launch.py) and the shared domain 42.
 #   ros2 run domain_bridge domain_bridge $(ros2 pkg prefix coop_control)/share/coop_control/config/coop_bridge.yaml
-# The auctioneer and the operator's add_target calls run in domain 42 (ROS_DOMAIN_ID=42).
+# The auctioneer, coop_viz and the operator's add_target calls run in domain 42 (ROS_DOMAIN_ID=42).
+# The map is shared separately: coop_map_share.yaml on robot 1, coop_map_receive.yaml on robot 2.
 name: coop_bridge
 from_domain: 0
 to_domain: 42
@@ -15,4 +16,7 @@ topics:
     reversed: true
   /coop/assignments:                # auctioneer -> bidders
     type: coop_interfaces/msg/TaskAssignment
+    reversed: true
+  /coop/markers:                    # coop_viz (run it in domain 42) -> Foxglove in the local domain
+    type: visualization_msgs/msg/MarkerArray
     reversed: true
