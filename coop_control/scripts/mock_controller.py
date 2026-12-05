@@ -38,7 +38,8 @@ class MockController(Node):
         self.t0 = self.get_clock().now()
         res.accepted = True
         res.message = 'mock accepted'
-        self.get_logger().info(f'robot {self.rid} mock-driving to {self.goal}')
+        pts = ' '.join(f'({w.x:.2f},{w.y:.2f})' for w in req.path)
+        self.get_logger().info(f'robot {self.rid} mock-driving to {self.goal}, path: {pts}')
         return res
 
     def tick(self):
