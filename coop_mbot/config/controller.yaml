@@ -7,7 +7,9 @@
     max_v: 0.25                # raised so there is room above min_v
     min_v: 0.16                # measured: 0.12 m/s does not move the wheels, 0.15 does (all directions)
     max_w: 0.8
-    linear_tolerance: 0.05
+    linear_tolerance: 0.02     # final stop point; the robot stops at the edge of this circle
+                               # (0.05 stopped it ~0.35 m from the target instead of 0.30)
+    waypoint_tolerance: 0.05   # intermediate waypoints; 0.10 cut corners (0.116 m from the board in B's sim)
     angular_tolerance: 0.10
     hold_heading: false
     goal_timeout: 60.0
