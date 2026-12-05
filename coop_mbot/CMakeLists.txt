@@ -17,7 +17,7 @@ add_executable(waypoint_controller src/waypoint_controller.cpp)
 ament_target_dependencies(waypoint_controller rclcpp nav_msgs geometry_msgs tf2 tf2_ros coop_interfaces)
 
 install(TARGETS waypoint_controller DESTINATION lib/${PROJECT_NAME})
-install(PROGRAMS scripts/fake_base.py scripts/click_to_target.py scripts/coop_viz.py scripts/save_map.sh DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/fake_base.py scripts/click_to_target.py scripts/coop_viz.py scripts/fast_explorer.py scripts/map_share.py scripts/save_map.sh DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
 
 ament_package()
