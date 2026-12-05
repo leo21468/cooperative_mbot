@@ -47,7 +47,6 @@ public:
     standoff_  = declare_parameter<double>("standoff", 0.3);
     inflate_   = declare_parameter<double>("inflation_radius", 0.20);     // robot radius + margin
     stride_    = declare_parameter<int>("waypoint_stride", 10);           // max cells between waypoints
-    bid_when_busy_ = declare_parameter<bool>("bid_when_busy", false);
 
     auto latched = rclcpp::QoS(10).transient_local().reliable();
     status_sub_ = create_subscription<RobotStatus>("status", 10,
@@ -109,7 +108,7 @@ private:
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "robot %u not localized, not bidding", robot_id_);
       return;
     }
-    if (status_.state == RobotStatus::MOVING && !bid_when_busy_) return;
+    if (status_.state == RobotStatus::MOVING) return;   // busy: the auctioneer would skip us anyway
     if (done_.count(t->target_id)) return;
 
     const Point me{status_.x, status_.y}, tgt{t->x, t->y};
@@ -175,7 +174,6 @@ private:
   std::string cost_mode_;
   double standoff_, inflate_;
   int stride_;
-  bool bid_when_busy_;
   bool have_status_ = false, have_map_ = false;
   RobotStatus status_;
   coop_control::Grid grid_;

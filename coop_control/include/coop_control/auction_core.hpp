@@ -71,12 +71,6 @@ inline double heading_to(const Point &from, const Point &to) {
   return std::atan2(to.y - from.y, to.x - from.x);
 }
 
-inline double wrap_angle(double a) {
-  while (a > M_PI) a -= 2.0 * M_PI;
-  while (a < -M_PI) a += 2.0 * M_PI;
-  return a;
-}
-
 // ---------------------------------------------------------------------------
 // Occupancy grid + A*  (same layout as nav_msgs/OccupancyGrid: row-major, data[y*w+x])
 // ---------------------------------------------------------------------------
@@ -157,27 +151,6 @@ std::optional<std::vector<int>> astar(const Grid &g, const std::vector<uint8_t> 
   return cells;
 }
 }  // namespace detail
-
-/// 8-connected A* from start to goal. Returns the path in world coordinates
-/// (start cell centre ... goal cell centre) or nullopt when unreachable / off-map.
-inline std::optional<std::vector<Point>> grid_path(const Grid &g, const Point &start,
-                                                   const Point &goal, double inflate_m) {
-  int sx, sy, gx, gy;
-  if (g.w <= 0 || g.h <= 0) return std::nullopt;
-  if (!world_to_cell(g, start, sx, sy) || !world_to_cell(g, goal, gx, gy)) return std::nullopt;
-  const auto blocked = inflate(g, inflate_m);
-  if (blocked[gy * g.w + gx]) return std::nullopt;   // goal inside an inflated wall
-  auto is_goal = [&](int x, int y) { return x == gx && y == gy; };
-  auto h = [&](int x, int y) {   // octile distance
-    const double dx = std::abs(x - gx), dy = std::abs(y - gy);
-    return (dx + dy) + (std::sqrt(2.0) - 2.0) * std::min(dx, dy);
-  };
-  auto cells = detail::astar(g, blocked, sx, sy, is_goal, h);
-  if (!cells) return std::nullopt;
-  std::vector<Point> path;
-  for (int c : *cells) path.push_back(cell_to_world(g, c % g.w, c / g.w));
-  return path;
-}
 
 /// Like inflate(), but inflated (not occupied) cells within `inflate_m` of `start` are cleared,
 /// so a robot parked close to a wall can still drive away from it.
