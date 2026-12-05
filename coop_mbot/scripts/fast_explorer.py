@@ -43,6 +43,8 @@ from visualization_msgs.msg import Marker
 from coop_interfaces.msg import RobotStatus, Waypoint
 from coop_interfaces.srv import GoTo
 
+from map_share import write_map   # installed next to this script
+
 UNKNOWN, FREE, OCC = 0, 1, 2
 NEIGHBOURS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 
@@ -173,6 +175,7 @@ class FastExplorer(Node):
         self.stuck_time = p('stuck_time', 8.0).value      # s without 5 cm progress -> give up goal
         self.return_home = p('return_home', True).value
         self.done_after = p('empty_updates_to_finish', 3).value  # map updates with no frontier, robot stopped
+        self.map_path = p('map_path', '~/maps/arena').value  # saved here when done ('' = don't save)
 
         self.status = None
         self.goal = None           # (x, y) in map frame, or None
@@ -185,6 +188,8 @@ class FastExplorer(Node):
         self.current_id = None
         self.progress = (None, None)
         self.busy_planning = False
+        self.last_map = None
+        self.saved = False
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
@@ -206,8 +211,8 @@ class FastExplorer(Node):
             self.drop_goal(blacklist=not self.going_home)
             if self.going_home:
                 self.going_home = False
-                self.get_logger().info('back at the start. Save the map now:  '
-                                       'ros2 run coop_mbot save_map.sh arena')
+                self.get_logger().info('back at the start')
+                self.finish()
         elif s.state == RobotStatus.FAILED:
             self.get_logger().warn(f'goal {self.current_id} FAILED, skipping that frontier')
             self.drop_goal(blacklist=True)
@@ -220,9 +225,9 @@ class FastExplorer(Node):
                 self.stop_robot()
                 if self.going_home:
                     self.going_home = False
-                    self.get_logger().warn(f'stuck for {self.stuck_time:.0f} s on the way home, stopped. '
-                                           'Save the map now:  ros2 run coop_mbot save_map.sh arena')
+                    self.get_logger().warn(f'stuck for {self.stuck_time:.0f} s on the way home, stopped')
                     self.drop_goal(blacklist=False)
+                    self.finish()
                 else:
                     self.get_logger().warn(f'stuck for {self.stuck_time:.0f} s, stopped; skipping that frontier')
                     self.drop_goal(blacklist=True)
@@ -244,7 +249,22 @@ class FastExplorer(Node):
         req.path.append(w)
         self.goto.call_async(req)
 
+    def finish(self):
+        """Exploration is over: save the latest map once (map_share.py send picks it up)."""
+        if self.saved:
+            return
+        self.saved = True
+        if not self.map_path or self.last_map is None:
+            self.get_logger().info('done. Save the map now:  ros2 run coop_mbot save_map.sh arena')
+            return
+        try:
+            out = write_map(self.last_map, self.map_path)
+            self.get_logger().info(f'done. Map saved to {out}')
+        except OSError as e:
+            self.get_logger().error(f'could not save the map ({e}); run: ros2 run coop_mbot save_map.sh arena')
+
     def on_map(self, m):
+        self.last_map = m
         if self.busy_planning or self.done and not self.going_home:
             return
         if self.status is None or not self.status.localized:
@@ -313,7 +333,7 @@ class FastExplorer(Node):
                 self.get_logger().info('no reachable frontiers left: exploration complete')
                 if self.return_home and self.go_home(grid, cell, robot_rc, to_rc, to_xy):
                     return
-                self.get_logger().info('Save the map now:  ros2 run coop_mbot save_map.sh arena')
+                self.finish()
             return
         self.empty_updates = 0
         goal_rc, size, frontier_rc = target
