@@ -128,5 +128,5 @@ ros2 run coop_control analyze_bag.py trial_01 trial_02 --csv results.csv   # one
 
 ## Tuning
 `coop_mbot/config/controller.yaml`: `kp_v`, `max_v`, `min_v`, tolerances, `goal_timeout`.
-`bidder`: `cost_mode` (euclid|path), `standoff` (0.3 m), `inflation_radius` (0.20 m), `waypoint_stride`.
+`bidder`: `cost_mode` (euclid|path), `standoff` (0 m: stop on the target; > 0 stops that far short), `inflation_radius` (0.20 m), `waypoint_stride`.
 `auctioneer`: `bid_timeout` (1.0 s), `max_rebroadcasts`. `amcl.yaml`: `base_frame_id` — verify the robot's frame name.

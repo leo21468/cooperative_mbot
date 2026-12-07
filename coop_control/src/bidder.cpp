@@ -11,7 +11,8 @@
 // cost_mode:=euclid  -> bid = straight-line distance, go_to gets one waypoint
 // cost_mode:=path    -> bid = A* path length on the map, go_to gets the path
 //                       (euclid until the map arrives; no bid when the map has no path)
-// Both costs end at the stop point `standoff` before the target, so they compare fairly.
+// Both costs end at the stop point `standoff` before the target (default 0: on the target),
+// so they compare fairly.
 // Cross-robot traffic is topics only; the GoTo service call never leaves the robot.
 
 #include <chrono>
@@ -44,7 +45,7 @@ public:
   Bidder() : Node("bidder") {
     robot_id_  = static_cast<uint8_t>(declare_parameter<int>("robot_id", 1));
     cost_mode_ = declare_parameter<std::string>("cost_mode", "euclid");   // euclid | path
-    standoff_  = declare_parameter<double>("standoff", 0.3);
+    standoff_  = declare_parameter<double>("standoff", 0.0);   // m short of the target; 0 = on it
     inflate_   = declare_parameter<double>("inflation_radius", 0.20);     // robot radius + margin
     stride_    = declare_parameter<int>("waypoint_stride", 10);           // max cells between waypoints
 
@@ -149,7 +150,10 @@ private:
     for (size_t i = 0; i < wps.size(); ++i) {
       Waypoint w; w.x = wps[i].x; w.y = wps[i].y;
       const Point &next = (i + 1 < wps.size()) ? wps[i + 1] : tgt;   // face the next point / the object
-      w.theta = coop_control::heading_to(wps[i], next);
+      const Point &prev = i > 0 ? wps[i - 1] : me;
+      w.theta = coop_control::distance_cost(wps[i], next) > 1e-6
+                    ? coop_control::heading_to(wps[i], next)
+                    : coop_control::heading_to(prev, wps[i]);   // on the target: keep the last heading
       req->path.push_back(w);
     }
     current_ = a->target_id;

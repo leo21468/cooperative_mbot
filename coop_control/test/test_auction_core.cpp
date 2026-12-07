@@ -135,6 +135,27 @@ TEST(PlanToStandoff, TargetBehindBoardIsReachedFromTheOpenSide) {
   EXPECT_GT(p->cost, 2.0);                  // straight line is only 1.0
 }
 
+// standoff 0: the robot drives onto the target itself, not to the nearest cell centre.
+TEST(PlanToStandoff, ZeroStandoffEndsExactlyOnTarget) {
+  auto g = make_grid(40, 40, 0.05);
+  const Point target{1.61, 0.137};   // deliberately not a cell centre
+  auto p = plan_to_standoff(g, {0.125, 0.125}, target, 0.0, kInflate, kSpacing);
+  ASSERT_TRUE(p.has_value());
+  EXPECT_DOUBLE_EQ(p->waypoints.back().x, target.x);
+  EXPECT_DOUBLE_EQ(p->waypoints.back().y, target.y);
+  EXPECT_NEAR(p->cost, distance_cost({0.125, 0.125}, target), 0.02);
+}
+
+TEST(PlanToStandoff, ZeroStandoffBehindBoardGoesAroundToTheTarget) {
+  auto g = board_grid();
+  const Point target{1.6, 0.0};
+  auto p = plan_to_standoff(g, {0.0, 0.0}, target, 0.0, kInflate, kSpacing);
+  ASSERT_TRUE(p.has_value());
+  EXPECT_DOUBLE_EQ(p->waypoints.back().x, target.x);
+  EXPECT_DOUBLE_EQ(p->waypoints.back().y, target.y);
+  EXPECT_GT(p->cost, 2.5);   // around the board; the straight line is 1.6
+}
+
 TEST(PlanToStandoff, NoReachableStopPointReturnsNullopt) {
   auto g = board_grid();
   for (int y = 0; y < g.h; ++y) g.data[y * g.w + 25] = 100;   // close the gap above the board

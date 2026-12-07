@@ -210,8 +210,9 @@ struct PathPlan {
 
 /// Shortest path from `start` to a point `standoff` metres from `target`. The stop point lies on
 /// the robot's own path, so a target right behind a board is approached from the side the robot
-/// can reach, not through the board. nullopt if no such point is reachable or start/target are
-/// off the map. max_spacing: longest straight segment between waypoints, metres.
+/// can reach, not through the board. standoff 0 (less than a cell) ends exactly on the target,
+/// which then has to be outside the inflated obstacles. nullopt if no such point is reachable or
+/// start/target are off the map. max_spacing: longest straight segment between waypoints, metres.
 inline std::optional<PathPlan> plan_to_standoff(const Grid &g, const Point &start, const Point &target,
                                                 double standoff, double inflate_m, double max_spacing) {
   int sx, sy, tx, ty;
@@ -220,9 +221,11 @@ inline std::optional<PathPlan> plan_to_standoff(const Grid &g, const Point &star
   if (distance_cost(start, target) <= standoff) return PathPlan{{start}, 0.0};
 
   const auto blocked = planning_mask(g, start, inflate_m);
-  auto near = [&](int x, int y) { return distance_cost(cell_to_world(g, x, y), target) <= standoff; };
+  const bool on_target = standoff < g.res;            // stop on the target itself
+  const double reach = on_target ? g.res : standoff;  // a cell centre is never exactly on it
+  auto near = [&](int x, int y) { return distance_cost(cell_to_world(g, x, y), target) <= reach; };
   auto h = [&](int x, int y) {
-    return std::max(0.0, distance_cost(cell_to_world(g, x, y), target) - standoff) / g.res;
+    return std::max(0.0, distance_cost(cell_to_world(g, x, y), target) - reach) / g.res;
   };
   auto cells = detail::astar(g, blocked, sx, sy, near, h);
   if (!cells) return std::nullopt;
@@ -232,6 +235,8 @@ inline std::optional<PathPlan> plan_to_standoff(const Grid &g, const Point &star
     path.push_back(cell_to_world(g, (*cells)[i] % g.w, (*cells)[i] / g.w));
   if (path.size() == 1) {
     path.push_back(approach_point(start, target, standoff));   // start cell already counts as near
+  } else if (on_target) {
+    path.back() = target;   // within a cell of the last cell centre
   } else {
     // Move the last point from its cell centre to exactly `standoff` from the target, on the last
     // step a->b (|a - target| > standoff >= |b - target|).
