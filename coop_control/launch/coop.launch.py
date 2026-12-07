@@ -15,6 +15,9 @@ initial pose.
 The robot's own nodes stay in its local domain with LOCALHOST, so /odom and /cmd_vel never
 cross robots. Only domain_bridge, the auctioneer and the bag recorder join the shared domain
 (42, SUBNET, ROS_STATIC_PEERS=peer). local_domain/fake are for testing on one computer.
+peer may list several IPs separated by ';' (the other robot and a laptop station).
+station:=true adds Foxglove clicking + markers (ws://<robot>:8766); share_map:=true publishes
+the map file on /coop/map for that view. coop_mbot's coop.sh runs all of this for you.
 """
 import os
 
@@ -56,6 +59,15 @@ def generate_launch_description():
         DeclareLaunchArgument('domain', default_value='42', description='shared domain'),
         DeclareLaunchArgument('local_domain', default_value='0'),
         DeclareLaunchArgument('fake', default_value='false'),
+        DeclareLaunchArgument('bringup', default_value='true',
+                              description='map mode: start the lidar bringup (false if it already runs)'),
+        DeclareLaunchArgument('localization', default_value='true',
+                              description='map mode: start map_server + AMCL (false if they already run)'),
+        DeclareLaunchArgument('station', default_value='false',
+                              description='also run the Foxglove click/markers station (coop_mbot station.launch.py)'),
+        DeclareLaunchArgument('station_port', default_value='8766'),
+        DeclareLaunchArgument('share_map', default_value='false',
+                              description="publish this robot's map file on /coop/map (robot 1)"),
 
         # Robot-local nodes: never discover the other robot (same rule as fast_explore.launch.py).
         SetEnvironmentVariable('ROS_DOMAIN_ID', LC('local_domain')),
@@ -70,11 +82,13 @@ def generate_launch_description():
         IncludeLaunchDescription(PythonLaunchDescriptionSource(
                                      os.path.expanduser('~/mbot_launch/mbot_omni_bringup.launch.py')),
                                  condition=IfCondition(PythonExpression(
-                                     ["'", LC('pose_source'), "' == 'map' and '", LC('fake'), "' != 'true'"]))),
+                                     ["'", LC('pose_source'), "' == 'map' and '", LC('fake'), "' != 'true' and '",
+                                      LC('bringup'), "' == 'true'"]))),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(PathJoinSubstitution(
                                      [FindPackageShare('coop_mbot'), 'launch', 'localization.launch.py'])),
                                  launch_arguments={'map': LC('map'), **start}.items(),
-                                 condition=IfCondition(map_mode)),
+                                 condition=IfCondition(PythonExpression(
+                                     ["'", LC('pose_source'), "' == 'map' and '", LC('localization'), "' == 'true'"]))),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(robot_launch),
                                  launch_arguments={**common, 'pose_source': 'map'}.items(),
                                  condition=IfCondition(map_mode)),
@@ -86,6 +100,15 @@ def generate_launch_description():
              additional_env=shared_env),
         Node(package='coop_control', executable='auctioneer', name='auctioneer', output='screen',
              additional_env=shared_env, condition=IfCondition(is_('coordinator', 'true'))),
+        # Operator station (auctioneer stays with `coordinator`) and the map for its Foxglove view.
+        IncludeLaunchDescription(PythonLaunchDescriptionSource(PathJoinSubstitution(
+                                     [FindPackageShare('coop_mbot'), 'launch', 'station.launch.py'])),
+                                 launch_arguments={'peer': LC('peer'), 'domain': LC('domain'),
+                                                   'auctioneer': 'false', 'port': LC('station_port')}.items(),
+                                 condition=IfCondition(LC('station'))),
+        Node(package='coop_mbot', executable='map_share.py', name='map_share', output='screen',
+             parameters=[{'mode': 'send', 'map_path': PythonExpression(["'", LC('map'), "'.rsplit('.yaml', 1)[0]"])}],
+             additional_env=shared_env, condition=IfCondition(LC('share_map'))),
         ExecuteProcess(cmd=[PathJoinSubstitution([FindPackagePrefix('coop_control'), 'lib', 'coop_control',
                                                   'record_bag.sh']), LC('bag')],
                        cwd=bags, output='screen', additional_env=shared_env,

@@ -20,3 +20,7 @@ topics:
   /coop/markers:                    # coop_viz (run it in domain 42) -> Foxglove in the local domain
     type: visualization_msgs/msg/MarkerArray
     reversed: true
+  /coop/robot1/plan:                # bidder's path when it wins (local -> 42, for Foxglove)
+    type: nav_msgs/msg/Path
+  /coop/robot2/plan:
+    type: nav_msgs/msg/Path
