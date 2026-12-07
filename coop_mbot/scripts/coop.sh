@@ -19,8 +19,10 @@
 #   --laptop IP       a laptop runs the station; robots add it to their peers
 #   --bag NAME        robot 1 records the auction to ~/bags/NAME (MCAP; open it in Foxglove)
 #   --euclid          straight-line bids instead of A* on the map
-#   --global          find the pose with AMCL global localization (spins in place; robot 1:
-#                     with --skip-map). SPIN=<rad/s> sets the start speed (default 0.6)
+#   --global          find the pose with AMCL global localization: spins and moves a little
+#                     (robot 1: with --skip-map). SPIN=<rad/s> start spin speed (0.6),
+#                     RADIUS=<m> how far it may move from where you put it (0.3)
+#   INFLATION=<m>     mapping: keep the robot centre this far from walls (default 0.20)
 #
 # Ctrl+C stops everything this script started and sends a zero /cmd_vel.
 # x, y in metres, theta in radians (0 = +x, 1.57 = +y), all in the map frame = robot 1's
@@ -117,20 +119,50 @@ check_odom_zero() {
     fi
 }
 
+# Wait for map_server + amcl to be active; if the lifecycle manager has not done it within
+# 15 s (it can hang on a lost service reply, or crash on a nav2/diagnostic_updater mismatch),
+# drive both nodes to active ourselves. One Python process: each `ros2 ...` CLI call costs
+# 3-5 s on the Pi, and `ros2 lifecycle get` (via the CLI daemon) kept timing out.
 wait_amcl_active() {
-    local st
-    for _ in $(seq 30); do       # AMCL up? (the lifecycle manager crashes on some installs)
-        st=$(timeout 5 ros2 lifecycle get /amcl 2>/dev/null)
-        [[ $st == active* ]] && break
-        sleep 2
-    done
-    if [[ $st != active* ]]; then
-        warn "AMCL not active, activating map_server and amcl by hand"
-        for n in map_server amcl; do
-            timeout 15 ros2 lifecycle set /$n configure >/dev/null 2>&1
-            timeout 15 ros2 lifecycle set /$n activate >/dev/null 2>&1
-        done
-    fi
+    say "waiting for map_server + AMCL to become active"
+    python3 - <<'EOF'
+import sys, time, rclpy
+from lifecycle_msgs.srv import GetState, ChangeState
+rclpy.init(); n = rclpy.create_node('coop_lifecycle_up')
+nodes = ['map_server', 'amcl']
+get = {m: n.create_client(GetState, f'/{m}/get_state') for m in nodes}
+chg = {m: n.create_client(ChangeState, f'/{m}/change_state') for m in nodes}
+def call(cli, req, t=5.0):
+    if not cli.wait_for_service(timeout_sec=t):
+        return None
+    f = cli.call_async(req); rclpy.spin_until_future_complete(n, f, timeout_sec=t)
+    return f.result()
+def state(m):
+    r = call(get[m], GetState.Request())
+    return r.current_state.label if r else ''
+t0 = time.time()
+while time.time() - t0 < 15 and state('amcl') != 'active':
+    time.sleep(1.0)
+if state('amcl') == 'active':
+    print('[coop] map_server and amcl active'); sys.exit(0)
+print('[coop] lifecycle manager did not finish; activating map_server and amcl by hand', flush=True)
+for m in nodes:
+    for _ in range(6):
+        st = state(m)
+        if st == 'active':
+            break
+        tid = {'unconfigured': 1, 'inactive': 3}.get(st)      # configure / activate
+        if tid:
+            req = ChangeState.Request(); req.transition.id = tid; call(chg[m], req, 15.0)
+        else:
+            time.sleep(1.0)                                   # transitioning / not up yet
+    st = state(m)
+    print(f'[coop] {m}: {st or "no answer"}', flush=True)
+    if st != 'active':
+        sys.exit(1)
+sys.exit(0)
+EOF
+    [[ $? == 0 ]] || die "map_server/amcl not active: tail $LOGS/localization.log"
 }
 
 wait_localized() {   # $1 = robot id
@@ -147,72 +179,23 @@ wait_localized() {   # $1 = robot id
     warn "robot $id is not localized yet. Check in Foxglove (ws://<this-robot>:8765, 2D, frame map, /scan on the walls?)"
 }
 
-# One reading: "amcl_x amcl_y amcl_yaw std_x std_y std_yaw odom_yaw" ("nan" where missing).
-loc_probe() {
-    python3 - <<'EOF' 2>/dev/null
-import math, time, rclpy
-from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, qos_profile_sensor_data
-from geometry_msgs.msg import PoseWithCovarianceStamped
-from nav_msgs.msg import Odometry
-rclpy.init(); n = rclpy.create_node('coop_loc_probe'); a, o = [], []
-n.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', a.append, QoSProfile(
-    depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE))
-n.create_subscription(Odometry, '/odom', o.append, qos_profile_sensor_data)
-t = time.time()
-while (not a or not o) and time.time() - t < 4:
-    rclpy.spin_once(n, timeout_sec=0.1)
-yaw = lambda q: 2 * math.atan2(q.z, q.w)
-out = ['nan'] * 7
-if a:
-    p = a[-1].pose; c = p.covariance
-    out[:6] = [f'{v:.3f}' for v in (p.pose.position.x, p.pose.position.y, yaw(p.pose.orientation),
-                                     math.sqrt(max(c[0], 0)), math.sqrt(max(c[7], 0)), math.sqrt(max(c[35], 0)))]
-if o:
-    out[6] = f'{yaw(o[-1].pose.pose.orientation):.3f}'
-print(' '.join(out))
-EOF
-}
-
-# AMCL global localization: particles over the whole map, spin in place until they agree.
+# AMCL global localization: particles over the whole map, then localize_wander.py spins and
+# makes short moves (within 0.3 m of where the robot was put) until the particles agree.
 # Starts map_server + AMCL itself (they keep running; coop.launch.py then gets localization:=false).
 global_localize() {
     start loc "$LOGS/localization.log" ros2 launch coop_mbot localization.launch.py map:="$MAP.yaml"
     wait_amcl_active
-    local w r ax ay ath sx sy sth oyaw last_yaw turned t0 ok ans
-    w=${SPIN:-0.6}
+    local ans rc
     while true; do
-        say "global localization: particles everywhere, now spinning in place (keep clear of the robot)"
+        say "global localization: spinning and moving a little (<= ${RADIUS:-0.3} m), keep clear of the robot"
         timeout 20 ros2 service call /reinitialize_global_localization std_srvs/srv/Empty "{}" >/dev/null 2>&1 \
             || die "AMCL's /reinitialize_global_localization did not answer: tail $LOGS/localization.log"
-        start spin /dev/null ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{angular: {z: $w}}"
-        t0=$SECONDS; ok=0; turned=0; last_yaw=nan
-        while (( SECONDS - t0 < 60 )); do
-            sleep 2
-            read -r ax ay ath sx sy sth oyaw <<<"$(loc_probe)"
-            if [[ $oyaw != nan && $last_yaw != nan ]]; then
-                turned=$(awk -v a="$oyaw" -v b="$last_yaw" -v t="$turned" 'BEGIN{d=a-b; while(d>3.1416)d-=6.2832;
-                         while(d<-3.1416)d+=6.2832; if(d<0)d=-d; print t+d}')
-                # Not turning (wheels stall at low speed)? Spin faster, up to 1.5 rad/s.
-                if awk -v d="$turned" -v e=$((SECONDS - t0)) -v w="$w" 'BEGIN{exit !(e>=6 && d<0.3 && w<1.5)}'; then
-                    w=$(awk -v w="$w" 'BEGIN{print w+0.3}'); turned=0; t0=$SECONDS
-                    warn "the robot is not turning; spinning faster ($w rad/s)"
-                    stop_group "$PID_spin"
-                    start spin /dev/null ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{angular: {z: $w}}"
-                fi
-            fi
-            last_yaw=$oyaw
-            [[ $ax == nan ]] && continue
-            printf '  AMCL x=%6s y=%6s theta=%6s   spread %s m, %s m, %s rad   turned %.1f rad\n' \
-                "$ax" "$ay" "$ath" "$sx" "$sy" "$sth" "$turned"
-            # converged: at least one full turn and a tight particle cloud
-            if awk -v t="$turned" -v a="$sx" -v b="$sy" -v c="$sth" \
-                   'BEGIN{exit !(t>=6.3 && a<0.10 && b<0.10 && c<0.15)}'; then ok=1; break; fi
-        done
-        stop_group "$PID_spin"; zero_cmd_vel
-        if [[ $ok == 1 ]]; then say "AMCL converged: x=$ax y=$ay theta=$ath"
-        else warn "AMCL did not converge (last: x=$ax y=$ay theta=$ath, spread $sx/$sy m)"; fi
+        ros2 run coop_mbot localize_wander.py --ros-args -p spin_speed:="${SPIN:-0.6}" \
+            -p max_radius:="${RADIUS:-0.3}"
+        rc=$?; zero_cmd_vel
+        if [[ $rc == 0 ]]; then say "AMCL converged."; else warn "AMCL did not converge (see the last line above)."; fi
         say "Check it: Foxglove ws://$(my_ip):8765, 2D, frame map, /map + /scan: the scan must lie on the walls.
-       Enter = accept,  r = spin again  (if it is wrong, you can also drag a Pose estimate on /initialpose first)"
+       Enter = accept,  r = try again  (if it is wrong, you can also drag a Pose estimate on /initialpose first)"
         read -r ans
         [[ $ans == r* ]] || break
     done
@@ -236,7 +219,7 @@ while [[ $# -gt 0 ]]; do
         --euclid)   COST=euclid ;;
         --global)   GLOBAL=1 ;;
         --pose)     POSE=("${2:?}" "${3:?}" "${4:?}"); shift 3 ;;
-        -h|--help)  sed -n '2,27p' "$0"; exit 0 ;;
+        -h|--help)  sed -n '2,29p' "$0"; exit 0 ;;
         *)          POS+=("$1") ;;
     esac
     shift
@@ -257,7 +240,8 @@ robot1)
         backup_map
         STAMP=$(mktemp); trap 'rm -f "$STAMP"; cleanup' INT TERM EXIT
         say "MAPPING. Watch it: Foxglove ws://$(my_ip):8765, frame map, /map /scan /explore/path"
-        start explore - ros2 launch coop_mbot fast_explore.launch.py share_to:="$(peers "$R2")"
+        start explore - ros2 launch coop_mbot fast_explore.launch.py share_to:="$(peers "$R2")" \
+            inflation:="${INFLATION:-0.20}"
         until [[ $MAP.pose -nt $STAMP && $MAP.yaml -nt $STAMP ]]; do
             kill -0 "$PID_explore" 2>/dev/null || die "fast_explore stopped before the map was saved"
             sleep 2
@@ -328,9 +312,9 @@ stop)
     zero_cmd_vel; say "sent a zero /cmd_vel"
     ;;
 -h|--help)
-    sed -n '2,27p' "$0"
+    sed -n '2,29p' "$0"
     ;;
 *)
-    sed -n '2,27p' "$0"; exit 1
+    sed -n '2,29p' "$0"; exit 1
     ;;
 esac
