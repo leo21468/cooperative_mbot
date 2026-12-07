@@ -1,5 +1,7 @@
 # Quick start — build & run commands
 
+On the real robots, follow [ROBOT_RUNBOOK.md](ROBOT_RUNBOOK.md): setup, mapping, localization, accuracy checks and the auction, step by step.
+
 | package | owner | contents | rubric |
 |---|---|---|---|
 | `coop_interfaces` | both (frozen Day 1) | 5 msg + 2 srv | 3. custom interface (15) |
