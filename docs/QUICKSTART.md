@@ -71,6 +71,24 @@ Both bid (`path` cost if the map is loaded, else `euclid`), the auctioneer assig
 drives its A* path and reports REACHED. Put a foam-board wall between one robot and the target to
 show the path bid overruling the straight-line distance.
 
+### Two real robots, one command each (`coop.launch.py`)
+Replaces the separate robot / bridge / auctioneer / bag terminals. The robot's own nodes stay on
+LOCALHOST in domain 0; only the bridge, auctioneer and bag recorder join domain 42 with `peer`.
+```bash
+# robot 1: also runs the auctioneer and records ~/bags/real_01
+ros2 launch coop_control coop.launch.py robot_id:=1 peer:=<robot2-ip> coordinator:=true bag:=real_01
+# robot 2
+ros2 launch coop_control coop.launch.py robot_id:=2 peer:=<robot1-ip> start_y:=2.06 start_theta:=-1.57
+# targets, on robot 1 (metres)
+ros2 run coop_control add_target.sh 0.6 0.4
+# afterwards
+cd ~/bags && ros2 run coop_control analyze_bag.py real_01
+```
+`start_*` is the robot's pose in the shared frame (m, rad, CCW from +x); with the default
+`pose_source:=odom`, `/odom` must read ~0 there. With a map, add
+`pose_source:=map cost_mode:=path map:=/home/mbot/maps/arena.yaml`: the launch also starts the lidar
+bringup and `localization.launch.py`, and `start_*` becomes AMCL's initial pose.
+
 ### Fallbacks
 * No AMCL / no map: `pose_source:=odom` with tape-measured `start_*` (shared frame by hand), `cost_mode:=euclid`.
 * One robot only: second robot with `fake:=true` on the same Pi.
