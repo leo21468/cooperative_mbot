@@ -233,7 +233,7 @@ ROS_DOMAIN_ID=42 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ros2 topic echo /coop/r
 ros2 run coop_control add_target.sh 1.0 0.5
 ```
 Pick targets in free space at least 0.20 m (the inflation radius) from walls, or nobody bids
-and the target is dropped after 5 rebroadcasts. The robot drives onto the target (`standoff` 0)
+and the target is dropped after 5 rebroadcasts. The robot drives onto the target
 and stops within the controller's 2 cm tolerance. In robot 1's launch output:
 ```
 bid: robot 1 -> target 1, cost ... (path, straight ...)

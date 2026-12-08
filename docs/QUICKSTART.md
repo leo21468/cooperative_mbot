@@ -7,7 +7,6 @@ On the real robots, follow [ROBOT_RUNBOOK.md](ROBOT_RUNBOOK.md): setup, mapping,
 | `coop_interfaces` | both (frozen Day 1) | 5 msg + 2 srv | 3. custom interface (15) |
 | `coop_mbot` | A | `waypoint_controller` (C++, path follower), `fake_base.py`, `robot.launch.py`, `localization.launch.py` (map_server + AMCL), `save_map.sh` | 1. C++ node + launch, 2. slam_toolbox / Nav2 AMCL (15), 5. service **server** |
 | `coop_control` | B | `auctioneer` (C++, from scratch), `bidder` (C++, A* path bids), `auction_core.hpp` (winner, costs, A*) + gtest, `mock_controller.py`, `coordinator.launch.py`, `sim.launch.py` | 1. **core C++ node (40)**, 4. topics (15), 5. service **client**, EC: tests |
-| `coop_perception` | — | empty; detector later (publishes `TargetObservation`) | — |
 
 ## Data flow
 
@@ -108,15 +107,11 @@ bringup and `localization.launch.py`, and `start_*` becomes AMCL's initial pose.
   ```
   `map:=` accepts any saved map yaml; `inflation_radius:=` and `waypoint_stride:=` tune the mock bidders.
 
-### Cross-robot discovery (Day 1 test)
-The robot's ROS only talks to itself by default. In the terminals that run `robot.launch.py` and
-`coordinator.launch.py` on both robots:
-```bash
-export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
-export ROS_DOMAIN_ID=<same number on both>
-```
-Verify with `ros2 topic echo /coop/robot_status` on the other robot. Keep lidar/SLAM/AMCL/driver
-terminals at the default (localhost) so the two robots' /map, /tf, /odom never collide.
+### Cross-robot discovery
+Never `export ROS_STATIC_PEERS` or `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` in a robot terminal: it
+once made robot 2 drive with robot 1's `/cmd_vel`. `coop.launch.py` keeps every robot-local node in
+domain 0 on LOCALHOST and puts only the bridge, auctioneer and bag recorder in domain 42 with the
+other robot as a static peer. Details and checks: [ROBOT_RUNBOOK.md](ROBOT_RUNBOOK.md), section 0.
 
 ## Useful checks
 ```bash
@@ -130,5 +125,5 @@ ros2 run coop_control analyze_bag.py trial_01 trial_02 --csv results.csv   # one
 
 ## Tuning
 `coop_mbot/config/controller.yaml`: `kp_v`, `max_v`, `min_v`, tolerances, `goal_timeout`.
-`bidder`: `cost_mode` (euclid|path), `standoff` (0 m: stop on the target; > 0 stops that far short), `inflation_radius` (0.20 m), `waypoint_stride`.
+`bidder`: `cost_mode` (euclid|path), `inflation_radius` (0.20 m), `waypoint_stride`.
 `auctioneer`: `bid_timeout` (1.0 s), `max_rebroadcasts`. `amcl.yaml`: `base_frame_id` — verify the robot's frame name.
