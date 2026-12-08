@@ -15,6 +15,7 @@
 // so they compare fairly.
 // Cross-robot traffic is topics only; the GoTo service call never leaves the robot.
 
+#include <cmath>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -30,6 +31,7 @@
 #include "coop_interfaces/msg/task_bid.hpp"
 #include "coop_interfaces/msg/waypoint.hpp"
 #include "coop_interfaces/srv/go_to.hpp"
+#include "nav_msgs/msg/path.hpp"
 
 using namespace std::chrono_literals;
 using coop_interfaces::msg::RobotStatus;
@@ -61,6 +63,8 @@ public:
     bid_pub_ = create_publisher<TaskBid>("/coop/bids", 10);
     fwd_pub_ = create_publisher<RobotStatus>("/coop/robot_status", 10);
     goto_client_ = create_client<GoTo>("go_to");
+    // The path this robot was sent, for Foxglove (bridged to the shared domain, latched).
+    plan_pub_ = create_publisher<nav_msgs::msg::Path>("/coop/robot" + std::to_string(robot_id_) + "/plan", latched);
     RCLCPP_INFO(get_logger(), "bidder robot %u ready, cost_mode=%s", robot_id_, cost_mode_.c_str());
   }
 
@@ -156,6 +160,7 @@ private:
                     : coop_control::heading_to(prev, wps[i]);   // on the target: keep the last heading
       req->path.push_back(w);
     }
+    publish_plan(me, req->path);
     current_ = a->target_id;
     goto_client_->async_send_request(req, [this, id = a->target_id](rclcpp::Client<GoTo>::SharedFuture f) {
       auto r = f.get();
@@ -164,6 +169,22 @@ private:
       if (!r->accepted) { current_ = 0; report_failed(id); }
     });
     RCLCPP_INFO(get_logger(), "robot %u WON target %u, %zu waypoints", robot_id_, a->target_id, wps.size());
+  }
+
+  void publish_plan(const Point &me, const std::vector<Waypoint> &path) {
+    nav_msgs::msg::Path msg;
+    msg.header.frame_id = "map";
+    msg.header.stamp = now();
+    auto add = [&msg](double x, double y, double th) {
+      geometry_msgs::msg::PoseStamped p;
+      p.header = msg.header;
+      p.pose.position.x = x; p.pose.position.y = y;
+      p.pose.orientation.z = std::sin(th / 2); p.pose.orientation.w = std::cos(th / 2);
+      msg.poses.push_back(p);
+    };
+    add(me.x, me.y, status_.theta);
+    for (const auto &w : path) add(w.x, w.y, w.theta);
+    plan_pub_->publish(msg);
   }
 
   // Tell the auctioneer we cannot do this target, so it re-auctions it without us.
@@ -192,6 +213,7 @@ private:
   rclcpp::Publisher<TaskBid>::SharedPtr bid_pub_;
   rclcpp::Publisher<RobotStatus>::SharedPtr fwd_pub_;
   rclcpp::Client<GoTo>::SharedPtr goto_client_;
+  rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr plan_pub_;
 };
 
 int main(int argc, char **argv) {

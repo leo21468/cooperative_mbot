@@ -27,6 +27,27 @@ domain_bridge, the auctioneer, the bag recorder and `map_share.py` join **domain
 `export ROS_STATIC_PEERS` in a robot terminal (it once made robot 2 drive with robot 1's
 `/cmd_vel`; `waypoint_controller` now refuses it).
 
+## Shortcut: one command per machine (`coop.sh`)
+
+*(Not yet run on the robots. Tested on one Pi with two fake robots: click → bids → the
+closer robot wins, drives and reports DONE; map, markers and the winner's path reach
+Foxglove; Ctrl+C stops everything.)* It runs sections 3, 4 and 6 in order; do steps 1–2 first.
+
+```bash
+# robot 2 first (OUTSIDE the arena): waits for the map, then asks you to place it and press Enter;
+# --global: put it anywhere, it spins until AMCL global localization converges, you confirm
+ros2 run coop_mbot coop.sh robot2 <robot1-ip> --global      # or: ... robot2 <robot1-ip> <x> <y> <theta>
+# robot 1 on the origin, facing +x: lidar -> mapping -> save + send map -> AMCL from where it
+# stopped (~/maps/arena.pose) -> bidder + auctioneer + click station
+ros2 run coop_mbot coop.sh robot1 <robot2-ip> [--bag NAME]
+```
+Foxglove: `ws://<robot1-ip>:8766` (shared domain: 3D panel, frame `map`, topics `/coop/map`,
+`/coop/markers`, `/coop/robot1/plan`, `/coop/robot2/plan`; Publish → Point and click a free
+spot), and `ws://<robot-ip>:8765` for one robot's own `/map` + `/scan` (mapping, localization).
+Options: `--skip-map` (use the existing map; robot 1 then starts at `--pose X Y TH`, default
+0 0 0), `--euclid`, `--laptop <ip>` (station on a laptop with ROS: `coop.sh laptop <r1> <r2>`),
+`coop.sh stop` (zero `/cmd_vel`). Background logs: `~/.ros/coop_logs/`.
+
 ## 1. One-time setup per robot
 
 **Shell.** End of `~/.bashrc` (robot 2 shown; on robot 1 the course and repo are one workspace):

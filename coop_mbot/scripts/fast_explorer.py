@@ -261,6 +261,14 @@ class FastExplorer(Node):
         try:
             out = write_map(self.last_map, self.map_path)
             self.get_logger().info(f'done. Map saved to {out}')
+            if self.status is not None:
+                # Where the robot stopped, in the map frame: AMCL's start pose for the auction
+                # (coop.sh reads it). Written after the map, so a fresh .pose means a fresh map too.
+                pose = os.path.expanduser(self.map_path) + '.pose'
+                with open(pose, 'w') as f:
+                    f.write(f'{self.status.x:.3f} {self.status.y:.3f} {self.status.theta:.3f}\n')
+                self.get_logger().info(f'final pose {self.status.x:.2f} {self.status.y:.2f} '
+                                       f'{self.status.theta:.2f} saved to {pose}')
         except OSError as e:
             self.get_logger().error(f'could not save the map ({e}); run: ros2 run coop_mbot save_map.sh arena')
 
