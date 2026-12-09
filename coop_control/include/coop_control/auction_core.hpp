@@ -1,8 +1,8 @@
 // auction_core.hpp  (owner: B)
 //
-// Pure functions for the auction: winner selection, costs, approach point and
-// an A* planner on an occupancy grid. No ROS here so everything is unit-tested
-// with gtest (test/test_auction_core.cpp) and shared by bidder and auctioneer.
+// Pure functions for the auction: winner selection, costs and an A* planner on
+// an occupancy grid. No ROS here so everything is unit-tested with gtest
+// (test/test_auction_core.cpp) and shared by bidder and auctioneer.
 #pragma once
 
 #include <algorithm>
@@ -56,15 +56,6 @@ inline double path_length(const std::vector<Point> &p) {
   double L = 0;
   for (size_t i = 1; i < p.size(); ++i) L += distance_cost(p[i - 1], p[i]);
   return L;
-}
-
-/// Point `standoff` metres before the target on the robot->target line.
-inline Point approach_point(const Point &robot, const Point &target, double standoff) {
-  const double dx = target.x - robot.x, dy = target.y - robot.y;
-  const double d = std::hypot(dx, dy);
-  if (d <= standoff || d < 1e-9) return robot;
-  const double k = (d - standoff) / d;
-  return {robot.x + k * dx, robot.y + k * dy};
 }
 
 inline double heading_to(const Point &from, const Point &to) {
@@ -204,28 +195,26 @@ inline std::vector<Point> smooth_waypoints(const Grid &g, const std::vector<uint
 }
 
 struct PathPlan {
-  std::vector<Point> waypoints;  // for GoTo: robot position excluded, ends at the stop point
+  std::vector<Point> waypoints;  // for GoTo: robot position excluded, ends on the target
   double cost;                   // length of start -> waypoints as driven, metres (the bid)
 };
 
-/// Shortest path from `start` to a point `standoff` metres from `target`. The stop point lies on
-/// the robot's own path, so a target right behind a board is approached from the side the robot
-/// can reach, not through the board. standoff 0 (less than a cell) ends exactly on the target,
-/// which then has to be outside the inflated obstacles. nullopt if no such point is reachable or
-/// start/target are off the map. max_spacing: longest straight segment between waypoints, metres.
-inline std::optional<PathPlan> plan_to_standoff(const Grid &g, const Point &start, const Point &target,
-                                                double standoff, double inflate_m, double max_spacing) {
+/// Shortest path from `start` to `target` that keeps `inflate_m` away from obstacles. It ends on
+/// the target itself, not on a cell centre. nullopt if no free cell next to the target can be
+/// reached (target walled off or inside the inflated obstacles) or start/target are off the map.
+/// max_spacing: longest straight segment between waypoints, metres.
+inline std::optional<PathPlan> plan_path(const Grid &g, const Point &start, const Point &target,
+                                         double inflate_m, double max_spacing) {
   int sx, sy, tx, ty;
   if (g.w <= 0 || g.h <= 0) return std::nullopt;
   if (!world_to_cell(g, start, sx, sy) || !world_to_cell(g, target, tx, ty)) return std::nullopt;
-  if (distance_cost(start, target) <= standoff) return PathPlan{{start}, 0.0};
+  if (distance_cost(start, target) < 1e-9) return PathPlan{{start}, 0.0};   // already there
 
   const auto blocked = planning_mask(g, start, inflate_m);
-  const bool on_target = standoff < g.res;            // stop on the target itself
-  const double reach = on_target ? g.res : standoff;  // a cell centre is never exactly on it
-  auto near = [&](int x, int y) { return distance_cost(cell_to_world(g, x, y), target) <= reach; };
+  // A cell centre is never exactly on the target: A* stops within one cell of it.
+  auto near = [&](int x, int y) { return distance_cost(cell_to_world(g, x, y), target) <= g.res; };
   auto h = [&](int x, int y) {
-    return std::max(0.0, distance_cost(cell_to_world(g, x, y), target) - reach) / g.res;
+    return std::max(0.0, distance_cost(cell_to_world(g, x, y), target) - g.res) / g.res;
   };
   auto cells = detail::astar(g, blocked, sx, sy, near, h);
   if (!cells) return std::nullopt;
@@ -233,20 +222,8 @@ inline std::optional<PathPlan> plan_to_standoff(const Grid &g, const Point &star
   std::vector<Point> path{start};
   for (size_t i = 1; i < cells->size(); ++i)
     path.push_back(cell_to_world(g, (*cells)[i] % g.w, (*cells)[i] / g.w));
-  if (path.size() == 1) {
-    path.push_back(approach_point(start, target, standoff));   // start cell already counts as near
-  } else if (on_target) {
-    path.back() = target;   // within a cell of the last cell centre
-  } else {
-    // Move the last point from its cell centre to exactly `standoff` from the target, on the last
-    // step a->b (|a - target| > standoff >= |b - target|).
-    const Point a = path[path.size() - 2], b = path.back();
-    const double dx = b.x - a.x, dy = b.y - a.y, fx = a.x - target.x, fy = a.y - target.y;
-    const double A = dx * dx + dy * dy, B = 2 * (fx * dx + fy * dy),
-                 C = fx * fx + fy * fy - standoff * standoff;
-    const double s = std::clamp((-B - std::sqrt(std::max(0.0, B * B - 4 * A * C))) / (2 * A), 0.0, 1.0);
-    path.back() = {a.x + s * dx, a.y + s * dy};
-  }
+  if (path.size() == 1) path.push_back(target);   // the start cell is already next to the target
+  else path.back() = target;                      // last cell centre -> the target itself
 
   PathPlan plan;
   plan.waypoints = smooth_waypoints(g, blocked, path, max_spacing);

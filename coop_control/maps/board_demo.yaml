@@ -1,4 +1,4 @@
-# Test arena for sim.launch.py cost_mode:=path (see README, Day 2).
+# Test arena for sim.launch.py cost_mode:=path (see docs/QUICKSTART.md).
 # Board at x=0.75..0.85 m, y=-1.5..1.0 m; the gap above it (y 1.0..1.5) is the way around.
 image: board_demo.pgm
 mode: trinary

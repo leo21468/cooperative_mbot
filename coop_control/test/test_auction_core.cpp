@@ -73,17 +73,6 @@ TEST(DistanceCost, Euclidean) {
   EXPECT_DOUBLE_EQ(distance_cost({1, 1}, {1, 1}), 0.0);
 }
 
-TEST(ApproachPoint, StopsStandoffBeforeTarget) {
-  Point p = approach_point({0, 0}, {2, 0}, 0.3);
-  EXPECT_NEAR(p.x, 1.7, 1e-9);
-  EXPECT_NEAR(p.y, 0.0, 1e-9);
-}
-
-TEST(ApproachPoint, AlreadyCloseStaysPut) {
-  Point p = approach_point({0, 0}, {0.1, 0}, 0.3);
-  EXPECT_NEAR(p.x, 0.0, 1e-9);
-}
-
 TEST(HeadingTo, Quadrants) {
   EXPECT_NEAR(heading_to({0, 0}, {0, 1}), M_PI / 2, 1e-9);
   EXPECT_NEAR(heading_to({0, 0}, {-1, 0}), M_PI, 1e-9);
@@ -95,7 +84,7 @@ static Grid make_grid(int w, int h, double res = 0.1) {
   return g;
 }
 
-// ---- plan_to_standoff: what the bidder bids and drives ----
+// ---- plan_path: what the bidder bids and drives ----
 // Same layout as maps/board_demo: 4.5 x 3 m, 5 cm cells, origin (-0.5, -1.5),
 // board at x = 0.75..0.85 m from the bottom edge up to y = 1.0 m.
 static Grid board_grid() {
@@ -112,79 +101,85 @@ static double board_clearance(const Point &p) {   // distance from p to the boar
   const double dy = std::max({-1.5 - p.y, 0.0, p.y - 1.0});
   return std::hypot(dx, dy);
 }
-constexpr double kStandoff = 0.3, kInflate = 0.2, kSpacing = 0.5;
+constexpr double kInflate = 0.2, kSpacing = 0.5;
 
-TEST(PlanToStandoff, OpenFieldStopsStandoffShortOnTheStraightLine) {
+TEST(PlanPath, OpenFieldIsTheStraightLine) {
   auto g = make_grid(40, 40, 0.05);
-  auto p = plan_to_standoff(g, {0.125, 0.125}, {1.625, 0.125}, kStandoff, kInflate, kSpacing);
+  auto p = plan_path(g, {0.125, 0.125}, {1.625, 0.125}, kInflate, kSpacing);
   ASSERT_TRUE(p.has_value());
-  EXPECT_NEAR(p->cost, 1.2, 1e-9);
-  EXPECT_NEAR(p->waypoints.back().x, 1.325, 1e-9);   // exact stop point, not a cell centre
-  EXPECT_NEAR(p->waypoints.back().y, 0.125, 1e-9);
+  EXPECT_NEAR(p->cost, 1.5, 1e-9);
+  EXPECT_DOUBLE_EQ(p->waypoints.back().x, 1.625);
+  EXPECT_DOUBLE_EQ(p->waypoints.back().y, 0.125);
 }
 
-// Target right behind the board: the stop point straight in front of robot 1 is inside the
-// inflated board. The robot must go around and stop on the far side, and bid that long way.
-TEST(PlanToStandoff, TargetBehindBoardIsReachedFromTheOpenSide) {
-  auto g = board_grid();
-  const Point target{1.0, 0.0};
-  auto p = plan_to_standoff(g, {0.0, 0.0}, target, kStandoff, kInflate, kSpacing);
-  ASSERT_TRUE(p.has_value());
-  EXPECT_NEAR(distance_cost(p->waypoints.back(), target), kStandoff, 1e-9);
-  EXPECT_GT(p->waypoints.back().x, 1.05);   // right of the inflated board
-  EXPECT_GT(p->cost, 2.0);                  // straight line is only 1.0
-}
-
-// standoff 0: the robot drives onto the target itself, not to the nearest cell centre.
-TEST(PlanToStandoff, ZeroStandoffEndsExactlyOnTarget) {
+// The robot drives onto the target itself, not to the nearest cell centre.
+TEST(PlanPath, EndsExactlyOnTheTarget) {
   auto g = make_grid(40, 40, 0.05);
   const Point target{1.61, 0.137};   // deliberately not a cell centre
-  auto p = plan_to_standoff(g, {0.125, 0.125}, target, 0.0, kInflate, kSpacing);
+  auto p = plan_path(g, {0.125, 0.125}, target, kInflate, kSpacing);
   ASSERT_TRUE(p.has_value());
   EXPECT_DOUBLE_EQ(p->waypoints.back().x, target.x);
   EXPECT_DOUBLE_EQ(p->waypoints.back().y, target.y);
   EXPECT_NEAR(p->cost, distance_cost({0.125, 0.125}, target), 0.02);
 }
 
-TEST(PlanToStandoff, ZeroStandoffBehindBoardGoesAroundToTheTarget) {
+// Robot 1 is 1.6 m from the target in a straight line, but the
+// board is in between: the path, and so the bid, goes around it.
+TEST(PlanPath, BehindBoardGoesAroundToTheTarget) {
   auto g = board_grid();
   const Point target{1.6, 0.0};
-  auto p = plan_to_standoff(g, {0.0, 0.0}, target, 0.0, kInflate, kSpacing);
+  auto p = plan_path(g, {0.0, 0.0}, target, kInflate, kSpacing);
   ASSERT_TRUE(p.has_value());
   EXPECT_DOUBLE_EQ(p->waypoints.back().x, target.x);
   EXPECT_DOUBLE_EQ(p->waypoints.back().y, target.y);
-  EXPECT_GT(p->cost, 2.5);   // around the board; the straight line is 1.6
+  EXPECT_GT(p->cost, 2.5);
 }
 
-TEST(PlanToStandoff, NoReachableStopPointReturnsNullopt) {
+// A target closer to the board than the inflation radius cannot be driven onto: no path, no bid.
+TEST(PlanPath, TargetInsideTheInflationMarginHasNoPath) {
+  auto g = board_grid();
+  EXPECT_FALSE(plan_path(g, {0.0, 0.0}, {1.0, 0.0}, kInflate, kSpacing).has_value());
+}
+
+TEST(PlanPath, WalledOffTargetHasNoPath) {
   auto g = board_grid();
   for (int y = 0; y < g.h; ++y) g.data[y * g.w + 25] = 100;   // close the gap above the board
-  EXPECT_FALSE(plan_to_standoff(g, {0.0, 0.0}, {1.6, 0.0}, kStandoff, kInflate, kSpacing).has_value());
+  EXPECT_FALSE(plan_path(g, {0.0, 0.0}, {1.6, 0.0}, kInflate, kSpacing).has_value());
 }
 
-TEST(PlanToStandoff, RobotParkedNextToBoardCanLeave) {
+TEST(PlanPath, RobotParkedNextToBoardCanLeave) {
   auto g = board_grid();   // robot 10 cm from the board, inside its 20 cm inflation
-  auto p = plan_to_standoff(g, {0.65, 0.0}, {-0.3, 0.0}, kStandoff, kInflate, kSpacing);
+  auto p = plan_path(g, {0.65, 0.0}, {-0.3, 0.0}, kInflate, kSpacing);
   ASSERT_TRUE(p.has_value());
-  EXPECT_NEAR(p->cost, 0.65, 0.05);
+  EXPECT_NEAR(p->cost, 0.95, 0.05);
 }
 
-TEST(PlanToStandoff, AlreadyWithinStandoffStaysPut) {
+TEST(PlanPath, AlreadyOnTheTargetStaysPut) {
   auto g = board_grid();
-  auto p = plan_to_standoff(g, {0.0, 0.0}, {0.2, 0.0}, kStandoff, kInflate, kSpacing);
+  auto p = plan_path(g, {0.2, 0.0}, {0.2, 0.0}, kInflate, kSpacing);
   ASSERT_TRUE(p.has_value());
   ASSERT_EQ(p->waypoints.size(), 1u);
-  EXPECT_DOUBLE_EQ(p->waypoints[0].x, 0.0);
+  EXPECT_DOUBLE_EQ(p->waypoints[0].x, 0.2);
   EXPECT_DOUBLE_EQ(p->cost, 0.0);
+}
+
+TEST(PlanPath, TargetInTheSameCellIsOneStraightStep) {
+  auto g = make_grid(40, 40, 0.05);
+  const Point start{0.11, 0.11}, target{0.13, 0.12};
+  auto p = plan_path(g, start, target, kInflate, kSpacing);
+  ASSERT_TRUE(p.has_value());
+  ASSERT_EQ(p->waypoints.size(), 1u);
+  EXPECT_DOUBLE_EQ(p->waypoints[0].x, target.x);
+  EXPECT_DOUBLE_EQ(p->cost, distance_cost(start, target));
 }
 
 // The controller drives straight between waypoints, so every segment it drives (not just the
 // A* cells) must keep the inflation margin around the board corner. Fixed-stride downsampling
 // cut this to about 0.10 m.
-TEST(PlanToStandoff, DrivenSegmentsKeepInflationMargin) {
+TEST(PlanPath, DrivenSegmentsKeepInflationMargin) {
   auto g = board_grid();
   const Point start{0.0, 0.0};
-  auto p = plan_to_standoff(g, start, {1.6, 0.0}, kStandoff, kInflate, kSpacing);
+  auto p = plan_path(g, start, {1.6, 0.0}, kInflate, kSpacing);
   ASSERT_TRUE(p.has_value());
   Point a = start;
   double min_clear = 1e9;

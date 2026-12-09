@@ -5,7 +5,7 @@ Serves go_to, "teleports" toward the goal over travel_time seconds and reports
 IDLE -> MOVING -> REACHED on `status`. Lets B test bidder + auctioneer before
 the real controller exists. Parameters: robot_id, start_x, start_y, travel_time.
 
-Failure injection for Day 3 tests: fail_targets = target ids (e.g. 2 or "2,5") that are accepted,
+Failure injection: fail_targets = target ids (e.g. 2 or "2,5") that are accepted,
 driven half way and then reported FAILED. Can be changed at run time:
   ros2 param set /robot2/mock_controller fail_targets 2
 """

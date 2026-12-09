@@ -3,7 +3,7 @@
 // Drives one MBot Omni to a goal pose given in the FIELD frame.
 //
 //   subscribes  odom      nav_msgs/Odometry           (pose_source:=odom)
-//   or reads    TF map->base_link                     (pose_source:=map, slam_toolbox)
+//   or reads    TF map->base_link                     (pose_source:=map, slam_toolbox or AMCL)
 //   publishes   cmd_vel   geometry_msgs/Twist
 //   publishes   status    coop_interfaces/RobotStatus  (field-frame pose, state)
 //   service     go_to     coop_interfaces/GoTo         (path of waypoints, map frame)
@@ -20,6 +20,8 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -33,10 +35,6 @@
 #include "coop_interfaces/msg/robot_status.hpp"
 #include "coop_interfaces/msg/waypoint.hpp"
 #include "coop_interfaces/srv/go_to.hpp"
-
-#include <cstdio>
-#include <cstdlib>
-#include <string>
 
 using namespace std::chrono_literals;
 using RobotStatus = coop_interfaces::msg::RobotStatus;
