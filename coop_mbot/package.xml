@@ -4,7 +4,7 @@
   <name>coop_mbot</name>
   <version>0.1.0</version>
   <description>Single-robot capability for the MBot Omni: field-frame waypoint controller (GoTo service, RobotStatus), per-robot launch with optional slam_toolbox.</description>
-  <maintainer email="leoly@umich.edu">rob320</maintainer>
+  <maintainer email="rob320@example.com">rob320</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

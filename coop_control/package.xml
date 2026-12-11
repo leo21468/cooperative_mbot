@@ -4,7 +4,7 @@
   <name>coop_control</name>
   <version>0.1.0</version>
   <description>Multi-robot cooperation: auction-based task allocation (auctioneer + bidders) (ROB320 final project).</description>
-  <maintainer email="leoly@umich.edu">rob320</maintainer>
+  <maintainer email="rob320@example.com">rob320</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

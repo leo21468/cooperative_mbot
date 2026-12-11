@@ -4,7 +4,7 @@
   <name>coop_interfaces</name>
   <version>0.1.0</version>
   <description>Custom messages and services for cooperative target assignment (ROB320 final project). Frozen on Day 1; changes need both owners.</description>
-  <maintainer email="leoly@umich.edu">rob320</maintainer>
+  <maintainer email="rob320@example.com">rob320</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

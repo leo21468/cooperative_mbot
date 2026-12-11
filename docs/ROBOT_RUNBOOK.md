@@ -14,7 +14,6 @@ Units everywhere: metres and radians. Angles are yaw about +z, counter-clockwise
 | Hostname | `mbot-5cbb` | `mbot-a4ee` |
 | Mac SSH alias | `bot38` | `bot24` |
 | Workspace | `~/mbot_ros2_ws` (course packages + this repo) | `~/final_proj/ws` (this repo only; course packages in `~/mbot_ros2_ws`) |
-| IP on 12-07 | 67.194.44.233 | 67.194.45.125 |
 
 IPs come from DHCP and can change: check with `hostname -I` on the robot or on its OLED screen,
 then update `~/.ssh/config` and every `peer:=` below.
