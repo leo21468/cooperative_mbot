@@ -1,7 +1,6 @@
 # Robot runbook: setup, mapping, localization, auction
 
-Step-by-step commands for the two real MBots, in the order we run them. Steps marked
-*(not yet run on the robots)* were only tested in Docker, or not at all. For the design and the
+Step-by-step commands for the two real MBots, in the order we run them. For the design and the
 code structure see the [README](../README.md).
 
 Units everywhere: metres and radians. Angles are yaw about +z, counter-clockwise from +x
@@ -29,9 +28,8 @@ domain_bridge, the auctioneer, the bag recorder and `map_share.py` join **domain
 
 ## Shortcut: one command per machine (`coop.sh`)
 
-*(Not yet run on the robots. Tested on one Pi with two fake robots: click → bids → the
-closer robot wins, drives and reports DONE; map, markers and the winner's path reach
-Foxglove; Ctrl+C stops everything.)* It runs sections 3, 4 and 6 in order; do steps 1–2 first.
+Run on both robots: click → bids → the robot with the shorter path wins, drives and reports
+DONE; map, markers and the winner's path reach Foxglove; Ctrl+C stops everything. It runs sections 3, 4 and 6 in order; do steps 1–2 first.
 
 ```bash
 # robot 2 first (OUTSIDE the arena): waits for the map, then asks you to place it and press Enter;
@@ -121,7 +119,7 @@ do not turn, odometry stays 0), but do not push it.
 
 ## 4. Localize each robot on the map
 
-**Robot 1 right after mapping (not moved)** *(not yet run on the robots)*: while SLAM is still
+**Robot 1 right after mapping (not moved)**: while SLAM is still
 running, read its pose:
 ```bash
 ros2 run tf2_ros tf2_echo map base_link     # Translation [x, y, 0] and "RPY (radian)" [0, 0, theta]
@@ -143,7 +141,6 @@ If the lifecycle manager dies with `symbol lookup error ... diagnostic_updater`,
 ros2 lifecycle set /map_server configure && ros2 lifecycle set /map_server activate
 ros2 lifecycle set /amcl configure && ros2 lifecycle set /amcl activate
 ```
-(Probable fix, not yet tried: `sudo apt install --only-upgrade ros-jazzy-diagnostic-updater`.)
 
 **Check it in Foxglove.** On the robot:
 `ros2 launch foxglove_bridge foxglove_bridge_launch.xml port:=8765`. On the Mac: Open connection →
@@ -164,7 +161,6 @@ On the robot (localization running):
 ```bash
 ros2 run coop_control pose_sample.py       # mean x, y, yaw over 5 s and their spread
 ```
-*(The script is tested in Docker; the measurement itself is not yet done on the robots.)*
 Push the robot onto the origin facing +x (truth 0, 0, 0°), then onto each test point, and fill in:
 
 | Robot | Point | Truth (x, y, yaw) | Reading | Position error | Yaw error |
@@ -197,7 +193,7 @@ coordinate is a command-line argument; nothing needs editing in the files:
 
 Targets are command-line arguments too: `ros2 run coop_control add_target.sh <x> <y>`.
 
-**With the map** (both robots localized as in step 4) *(not yet run on the robots)*:
+**With the map** (both robots localized as in step 4):
 ```bash
 # robot 1: starts lidar + localization itself; start_* = its pose on the map
 ros2 launch coop_control coop.launch.py robot_id:=1 peer:=<robot2-ip> coordinator:=true \
@@ -214,8 +210,7 @@ ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET ROS_STATIC_PEERS=<robot1-ip> ros2 run domai
 `peer:=<robot1-ip>`, no `coordinator`/`bag`, and its pose as `start_*`.)
 
 **Without a map** (odometry, straight-line bids): tape both start poses in one frame, check
-`/odom` ~0 on each, then (`coop.launch.py` itself ran only in Docker; the same nodes started in
-separate terminals ran on the robots, and robot 1 reached its target):
+`/odom` ~0 on each, then:
 ```bash
 ros2 launch coop_control coop.launch.py robot_id:=1 peer:=<robot2-ip> coordinator:=true bag:=real_01
 ros2 launch coop_control coop.launch.py robot_id:=2 peer:=<robot1-ip> start_y:=2.06 start_theta:=-1.57
