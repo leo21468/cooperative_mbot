@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""coop_viz.py (owner: A) - draw both robots and the auction as markers for Foxglove/RViz.
-
-Subscribes  /coop/robot_status  coop_interfaces/RobotStatus      (every robot, map frame)
-            /coop/targets       coop_interfaces/TargetObservation
-            /coop/bids          coop_interfaces/TaskBid
-            /coop/assignments   coop_interfaces/TaskAssignment
-Publishes   /coop/markers       visualization_msgs/MarkerArray   (frame `frame`, default "map")
-
-Uses only the /coop/* topics, so the same node works in sim.launch.py and on the real
-robots (where it shows both robots on robot 1's map).
-
-Drawn per robot: disc + heading arrow + trail + label "R1 MOVING T3".
-Drawn per target: sphere (grey = bidding, robot colour = assigned, green = done,
-red = failed) + label with the bids, and a line from the assigned robot to the target.
-"""
 import math
 
 import rclpy

@@ -3,7 +3,7 @@
 <package format="3">
   <name>coop_control</name>
   <version>0.1.0</version>
-  <description>Multi-robot cooperation: auction-based task allocation (auctioneer + bidders), mock controller and simulation launch (ROB320 final project).</description>
+  <description>Multi-robot cooperation: auction-based task allocation (auctioneer + bidders) (ROB320 final project).</description>
   <maintainer email="leoly@umich.edu">rob320</maintainer>
   <license>MIT</license>
 
@@ -22,8 +22,6 @@
   <exec_depend>nav2_map_server</exec_depend>
   <exec_depend>nav2_lifecycle_manager</exec_depend>
   <exec_depend>domain_bridge</exec_depend>
-
-  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

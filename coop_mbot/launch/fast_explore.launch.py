@@ -1,17 +1,3 @@
-"""fast_explore.launch.py (owner: A) - Phase 1 automatic mapping without Nav2.
-
-slam_toolbox (mbot_navigation's launch) + our waypoint_controller (robot<N>, pose_source:=map,
-so it drives on SLAM's map->base_link) + fast_explorer.py (frontiers, A*-style planning).
-When exploration is done the map is saved to `map_path` (.yaml/.pgm) automatically.
-With share_to:=<robot2-ip>, map_share.py also sends that saved map to robot 2 as a topic
-(/coop/map in the shared domain 42); robot 2 runs map_receive.launch.py.
-
-  ros2 launch ~/mbot_launch/mbot_omni_bringup.launch.py     # lidar first; check /scan ~7 Hz
-  ros2 launch coop_mbot fast_explore.launch.py share_to:=<robot2-ip>   # robot on the taped origin
-
-Stop: Ctrl+C here, then `ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{}"`.
-Foxglove (display frame "map"): /map, /scan, /explore/path, /explore/goal.
-"""
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable
 from launch.conditions import IfCondition

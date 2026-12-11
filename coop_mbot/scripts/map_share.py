@@ -1,20 +1,4 @@
 #!/usr/bin/env python3
-"""map_share.py (owner: A) - send the saved arena map from robot 1 to robot 2 as a ROS topic.
-
-mode:=send     (robot 1) watch `map_path`.yaml/.pgm; whenever the files appear or change, load
-               them and publish nav_msgs/OccupancyGrid on /coop/map (transient_local, so a
-               receiver that starts later still gets the last map).
-mode:=receive  (robot 2) take /coop/map and write it to `map_path`.yaml/.pgm, the same
-               files nav2_map_server / localization.launch.py load.
-
-Run both in the shared domain (ROS_DOMAIN_ID=42, SUBNET, ROS_STATIC_PEERS=<other robot>);
-fast_explore.launch.py share_to:=<robot2-ip> starts the sender that way, and
-map_receive.launch.py peer:=<robot1-ip> the receiver. There is exactly one publisher and no
-domain_bridge, so the map cannot loop between the robots.
-
-write_map() is also used by fast_explorer.py to save the map when exploration is done. The
-files match nav2's map_saver_cli (trinary, occupied >= 65, free <= 25).
-"""
 import hashlib
 import os
 

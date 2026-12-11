@@ -2,7 +2,7 @@
 
 Step-by-step commands for the two real MBots, in the order we run them. Steps marked
 *(not yet run on the robots)* were only tested in Docker, or not at all. For the design and the
-simulation commands see [QUICKSTART.md](QUICKSTART.md).
+code structure see the [README](../README.md).
 
 Units everywhere: metres and radians. Angles are yaw about +z, counter-clockwise from +x
 (0 = facing +x, 1.57 = +y, 3.14 = −x, −1.57 = −y). `pose_sample.py` prints yaw in degrees.

@@ -1,4 +1,3 @@
-"""coordinator.launch.py (owner: B) - the single auctioneer. Run on ONE machine."""
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration

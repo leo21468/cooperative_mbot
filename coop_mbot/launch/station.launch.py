@@ -1,20 +1,3 @@
-"""station.launch.py (owner: A) - the operator station: click in Foxglove, watch the auction.
-
-Everything here joins only the shared domain (42, SUBNET, ROS_STATIC_PEERS=peer), never a
-robot's domain 0, so it can run on robot 1 (coop.launch.py station:=true does that) or on a
-laptop with ROS 2 Jazzy and this repo built:
-
-  ros2 launch coop_mbot station.launch.py peer:="<robot1-ip>;<robot2-ip>"
-
-  auctioneer        decides which robot gets a clicked point (lowest A* bid)
-  click_to_target   Foxglove "Publish point" on /clicked_point -> /coop/add_target
-  coop_viz          /coop/markers: both robots, trails, targets, bids, winners
-  foxglove_bridge   ws://<this-machine>:8766 (port:=), sees only the shared domain
-  map_share         (save_map:=true) also saves robot 1's map from /coop/map to map_path
-
-Foxglove: 3D panel, display frame "map", topics /coop/map, /coop/markers,
-/coop/robot1/plan, /coop/robot2/plan; Publish tool -> Point (/clicked_point).
-"""
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition

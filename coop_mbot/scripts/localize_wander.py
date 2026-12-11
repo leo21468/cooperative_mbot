@@ -1,22 +1,4 @@
 #!/usr/bin/env python3
-"""localize_wander.py (owner: A) - help AMCL global localization converge with small moves.
-
-Spinning in place shows AMCL the same view, so in a symmetric arena several guesses can stay
-equally good. This node alternates spins with short straight moves inside a small circle
-around where the robot was put:
-
-  spin one turn -> converged? -> move `step` m in a free direction -> spin half a turn -> ...
-
-Free directions come from the live /scan only (the robot is not localized yet, so the map
-cannot be used): the corridor of the robot's width along the direction must be clear for
-`step` + `clearance`, and the robot never leaves `max_radius` around its start (odometry).
-It moves sideways and diagonally without turning (omni base), at `speed` (the wheels need
->= 0.15 m/s). During a move it stops when anything comes within `clearance`.
-
-Converged: AMCL's particle spread under `max_std_xy` (m) and `max_std_yaw` (rad), after at
-least one full turn. Exit code 0 = converged, 1 = gave up after `timeout` s, 2 = no data.
-Run it after /reinitialize_global_localization (coop.sh --global does both).
-"""
 import math
 import sys
 import time

@@ -1,23 +1,3 @@
-// waypoint_controller.cpp  (owner: A, package coop_mbot)
-//
-// Drives one MBot Omni to a goal pose given in the FIELD frame.
-//
-//   subscribes  odom      nav_msgs/Odometry           (pose_source:=odom)
-//   or reads    TF map->base_link                     (pose_source:=map, slam_toolbox or AMCL)
-//   publishes   cmd_vel   geometry_msgs/Twist
-//   publishes   status    coop_interfaces/RobotStatus  (field-frame pose, state)
-//   service     go_to     coop_interfaces/GoTo         (path of waypoints, map frame)
-//
-// Shared frame:
-//   pose_source:=map   robot localizes (AMCL) on the shared arena map -> map frame IS
-//                      the shared frame; leave start_* at 0.
-//   pose_source:=odom  fallback without a map: start_x/start_y/start_theta (tape
-//                      measure) place this robot's odom origin in the shared frame,
-//                      shared = T(start) * odom.
-//
-// Control law: the proportional controller from our RIX MBot::controller(),
-// plus angle wrap, speed clamp and a minimum speed (open-loop wheels under-run).
-
 #include <chrono>
 #include <cmath>
 #include <cstdio>

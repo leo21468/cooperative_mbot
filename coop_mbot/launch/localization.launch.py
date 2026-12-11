@@ -1,13 +1,3 @@
-"""localization.launch.py (owner: A) - localize one robot on the SHARED arena map.
-
-  ros2 launch coop_mbot localization.launch.py map:=/home/mbot/maps/arena.yaml \
-       start_x:=0.0 start_y:=0.0 start_theta:=0.0
-
-Starts nav2_map_server (publishes /map, latched) + nav2_amcl (publishes map->odom TF)
-+ a lifecycle manager that activates both. The lidar launch must already be running.
-Both robots run this with the SAME map file; their map frames are then the same
-physical frame, which is what the auction uses.
-"""
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution

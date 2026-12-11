@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""pose_sample.py (owner: B) - average this robot's map->base_link pose over a few seconds.
-
-  ros2 run coop_control pose_sample.py        # 5 s
-  ros2 run coop_control pose_sample.py 10
-
-Prints x, y (m) and yaw (deg, CCW from +x) plus their spread while the robot stands still.
-Reads TF rather than /amcl_pose, which AMCL only publishes after the robot moves.
-Used to check localization against tape-measured points (docs/ROBOT_RUNBOOK.md).
-"""
 import math
 import statistics as st
 import sys

@@ -1,19 +1,3 @@
-// bidder.cpp  (owner: B)  -- one per robot, runs inside /robot<N>.
-//
-//   subscribes  status             coop_interfaces/RobotStatus   own controller (local)
-//   subscribes  map                nav_msgs/OccupancyGrid        shared arena map (local copy)
-//   subscribes  /coop/targets      coop_interfaces/TargetObservation
-//   publishes   /coop/bids         coop_interfaces/TaskBid
-//   subscribes  /coop/assignments  coop_interfaces/TaskAssignment
-//   client      go_to              coop_interfaces/GoTo          own controller (local)
-//   publishes   /coop/robot_status coop_interfaces/RobotStatus   forwards own status
-//
-// cost_mode:=euclid  -> bid = straight-line distance, go_to gets one waypoint
-// cost_mode:=path    -> bid = A* path length on the map, go_to gets the path
-//                       (euclid until the map arrives; no bid when the map has no path)
-// Either way the robot drives onto the target itself.
-// Cross-robot traffic is topics only; the GoTo service call never leaves the robot.
-
 #include <chrono>
 #include <cmath>
 #include <memory>

@@ -1,32 +1,4 @@
 #!/usr/bin/env python3
-"""fast_explorer.py (owner: A) - automatic mapping: frontier exploration driven by our own
-waypoint_controller (no Nav2).
-
-Loop, re-run every time slam_toolbox publishes /map (1 Hz):
-  1. Coarsen SLAM's 1 cm map to `cell` (5 cm) with numpy (block min/max, ~25x fewer cells).
-  2. Free space more than `inflation` from any wall is drivable; cells closer to a wall than
-     `wall_margin` cost extra, so paths stay in the middle of corridors.
-  3. One Dijkstra from the robot (scipy csgraph) gives the path cost to every drivable cell.
-  4. Frontiers = known-free cells next to unknown cells, grouped into clusters (8-connected).
-     Each cluster big enough is scored  path_cost - size_gain * cluster_size;  lowest wins.
-     Goals that failed before are skipped.
-  5. The path is shortened to a few line-of-sight waypoints and sent to /robot<N>/go_to.
-While driving, the goal is dropped as soon as SLAM has seen behind it (it is no longer a
-frontier) or the path got blocked, and the next frontier is chosen right away: the lidar
-sees ~3 m, so most frontiers are mapped long before the robot gets there.
-When no frontier is left, it drives back near the start (0, 0), with full clearance, and says so.
-If the robot makes no progress for `stuck_time` s it is stopped (its path is replaced by
-'stay here') and that goal is skipped.
-
-Same idea as the course's frontier exploration: cluster frontier cells, take a point in the
-middle of each cluster, drop the ones a robot cannot stand at without hitting a wall, drive
-the shortest collision-free path to the nearest one, repeat until no frontier is left. Here
-the "nearest" is by path length (one Dijkstra gives all of them at once, which equals running
-A* to each), big clusters are split into ~0.6 m pieces, and bigger pieces get a small bonus
-(`size_gain`, 0 = strictly nearest).
-
-  ros2 launch coop_mbot fast_explore.launch.py
-"""
 import math
 import os
 

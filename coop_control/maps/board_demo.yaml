@@ -1,9 +1,0 @@
-# Test arena for sim.launch.py cost_mode:=path (see docs/QUICKSTART.md).
-# Board at x=0.75..0.85 m, y=-1.5..1.0 m; the gap above it (y 1.0..1.5) is the way around.
-image: board_demo.pgm
-mode: trinary
-resolution: 0.05
-origin: [-0.5, -1.5, 0.0]
-negate: 0
-occupied_thresh: 0.65
-free_thresh: 0.25

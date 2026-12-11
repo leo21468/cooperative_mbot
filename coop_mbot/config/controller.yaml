@@ -1,5 +1,3 @@
-# Controller gains. Loaded by robot.launch.py; launch arguments override these.
-# /**/ matches the node in any namespace (/robot1, /robot2, ...).
 /**/waypoint_controller:
   ros__parameters:
     kp_v: 0.6
@@ -9,7 +7,7 @@
     max_w: 0.8
     linear_tolerance: 0.02     # final stop point; the robot stops at the edge of this circle
                                # (0.05 stopped it ~0.35 m from the target instead of 0.30)
-    waypoint_tolerance: 0.05   # intermediate waypoints; 0.10 cut corners (0.116 m from the board in B's sim)
+    waypoint_tolerance: 0.05   # intermediate waypoints; 0.10 cut corners
     angular_tolerance: 0.10
     hold_heading: false
     goal_timeout: 60.0

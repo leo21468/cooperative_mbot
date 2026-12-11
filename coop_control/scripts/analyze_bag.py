@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""analyze_bag.py (owner: B) - one row per target from bags recorded with record_bag.sh.
-
-  ros2 run coop_control analyze_bag.py trial_01 [trial_02 ...] [--csv results.csv]
-
-Per target: the winner, every robot's bid in the final round (cost, cost type, straight line),
-whether the path bid overruled the straight line (the winner bid a path and is not the eligible
-robot with the shortest straight line), how many times it was assigned (> 1 means re-auctioned after FAILED / silence),
-the outcome and the time from the target first appearing on /coop/targets (= add_target) to the
-winner's REACHED on /coop/robot_status. Times are bag receive times.
-"""
 import argparse
 import csv
 import sys
@@ -90,7 +80,7 @@ def analyze(bag):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap = argparse.ArgumentParser(description='One row per target from bags recorded with record_bag.sh.')
     ap.add_argument('bags', nargs='+', help='bag directories from record_bag.sh')
     ap.add_argument('--csv', help='also write the rows to this CSV file')
     args = ap.parse_args()

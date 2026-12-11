@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""click_to_target.py (owner: A) - add auction targets by clicking on the map.
-
-Subscribes  /clicked_point  geometry_msgs/PointStamped  (RViz "Publish Point", Foxglove point tool)
-            /goal_pose      geometry_msgs/PoseStamped   (RViz "2D Goal Pose", Foxglove pose tool)
-Calls       /coop/add_target  coop_interfaces/AddTarget (the auctioneer)
-
-Optional operator convenience; the command-line `ros2 service call /coop/add_target ...`
-keeps working. Run it on the machine that runs the auctioneer (robot1).
-
-Clicks must be in the shared map frame (parameter `frame`, default "map"); clicks in any
-other frame are ignored instead of being sent as wrong coordinates. Clicks closer together
-than `min_interval` seconds are dropped, so a double click does not create two targets.
-"""
 import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import PointStamped, PoseStamped

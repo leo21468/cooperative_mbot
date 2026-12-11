@@ -1,25 +1,3 @@
-// auctioneer.cpp  (owner: B)  -- the one node written entirely from scratch.
-//
-// Single auctioneer for the whole field. Guarantees each target is assigned to
-// exactly one robot at a time and completed once, and that a robot works on one target at a time.
-//
-//   service     /coop/add_target     coop_interfaces/AddTarget   operator adds a target
-//   publishes   /coop/targets        coop_interfaces/TargetObservation  (transient_local)
-//   subscribes  /coop/bids           coop_interfaces/TaskBid
-//   publishes   /coop/assignments    coop_interfaces/TaskAssignment   (transient_local)
-//   subscribes  /coop/robot_status   coop_interfaces/RobotStatus      (forwarded by bidders)
-//
-// Target life cycle:
-//   OPEN ──(bid_timeout, ≥1 eligible bid)──► ASSIGNED ──(REACHED)──► DONE
-//    ▲  │                                       │ FAILED or robot silent for status_timeout:
-//    │  │ no eligible bid: rebroadcast           │ re-auction without that robot
-//    │  │  - some robot busy: just wait (queue)  │
-//    │  │  - all robots free: count, DROPPED     │
-//    └──┴─────── after max_rebroadcasts ◄───────┘
-// Eligible = not busy with another ASSIGNED target and has not failed this target.
-// OPEN targets are closed in id order, so the oldest target gets a free robot first. When a
-// robot finishes or drops a target, queued targets get a fresh bidding round right away.
-
 #include <chrono>
 #include <map>
 #include <memory>

@@ -1,8 +1,3 @@
-// auction_core.hpp  (owner: B)
-//
-// Pure functions for the auction: winner selection, costs and an A* planner on
-// an occupancy grid. No ROS here so everything is unit-tested with gtest
-// (test/test_auction_core.cpp) and shared by bidder and auctioneer.
 #pragma once
 
 #include <algorithm>

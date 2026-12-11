@@ -1,4 +1,3 @@
-# A target waiting to be assigned (arena map frame, meters)
 uint32 target_id
 float64 x
 float64 y

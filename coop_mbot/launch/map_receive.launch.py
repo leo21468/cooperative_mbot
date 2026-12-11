@@ -1,14 +1,3 @@
-"""map_receive.launch.py (owner: A) - robot 2: receive robot 1's arena map and save it.
-
-Joins the shared domain only for this one node and writes the map to `map_path`.yaml/.pgm
-(default ~/maps/arena), the files localization.launch.py loads. Leave it running: it keeps
-waiting, and a newer map from robot 1 overwrites the files.
-
-  ros2 launch coop_mbot map_receive.launch.py peer:=<robot1-ip>
-
-Robot 1 side: fast_explore.launch.py share_to:=<robot2-ip> (or, for an already saved map,
-the same env + `ros2 run coop_mbot map_share.py --ros-args -p mode:=send`).
-"""
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration

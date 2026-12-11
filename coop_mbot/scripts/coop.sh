@@ -1,32 +1,34 @@
 #!/usr/bin/env bash
-# coop.sh (owner: A) - the whole demo, one command per machine.
-#
-#   robot 1:  ros2 run coop_mbot coop.sh robot1 <robot2-ip> [options]
-#             lidar -> automatic mapping -> save + send the map -> localize where it stopped
-#             -> bidder + auctioneer + Foxglove click station (ws://<robot1-ip>:8766)
-#   robot 2:  ros2 run coop_mbot coop.sh robot2 <robot1-ip> --global [options]
-#             wait for robot 1's map (keep robot 2 OUTSIDE the arena) -> you place it anywhere,
-#             press Enter -> it spins until AMCL finds itself, you confirm -> bidder
-#             (or give its pose instead of --global: coop.sh robot2 <robot1-ip> <x> <y> <theta>)
-#   laptop:   ros2 run coop_mbot coop.sh laptop <robot1-ip> <robot2-ip>
-#             (optional, needs ROS 2 Jazzy + this repo) the click station + auctioneer run here
-#             and robot 1's map is saved to ~/maps/arena; pass --laptop <ip> to both robots.
-#   anywhere: ros2 run coop_mbot coop.sh stop        # zero /cmd_vel on this robot
-#
-# Options (robots):
-#   --skip-map        use the existing ~/maps/arena (robot 1: no exploring; robot 2: no waiting)
-#   --pose X Y TH     robot 1's pose on the map with --skip-map (default 0 0 0 = on the origin)
-#   --laptop IP       a laptop runs the station; robots add it to their peers
-#   --bag NAME        robot 1 records the auction to ~/bags/NAME (MCAP; open it in Foxglove)
-#   --euclid          straight-line bids instead of A* on the map
-#   --global          find the pose with AMCL global localization: spins and moves a little
-#                     (robot 1: with --skip-map). SPIN=<rad/s> start spin speed (0.6),
-#                     RADIUS=<m> how far it may move from where you put it (0.3)
-#   INFLATION=<m>     mapping: keep the robot centre this far from walls (default 0.20)
-#
-# Ctrl+C stops everything this script started and sends a zero /cmd_vel.
-# x, y in metres, theta in radians (0 = +x, 1.57 = +y), all in the map frame = robot 1's
-# start pose when it mapped. Logs of background parts: ~/.ros/coop_logs/.
+usage() {
+    cat <<'EOF'
+  robot 1:  ros2 run coop_mbot coop.sh robot1 <robot2-ip> [options]
+            lidar -> automatic mapping -> save + send the map -> localize where it stopped
+            -> bidder + auctioneer + Foxglove click station (ws://<robot1-ip>:8766)
+  robot 2:  ros2 run coop_mbot coop.sh robot2 <robot1-ip> --global [options]
+            wait for robot 1's map (keep robot 2 OUTSIDE the arena) -> you place it anywhere,
+            press Enter -> it spins until AMCL finds itself, you confirm -> bidder
+            (or give its pose instead of --global: coop.sh robot2 <robot1-ip> <x> <y> <theta>)
+  laptop:   ros2 run coop_mbot coop.sh laptop <robot1-ip> <robot2-ip>
+            (optional, needs ROS 2 Jazzy + this repo) the click station + auctioneer run here
+            and robot 1's map is saved to ~/maps/arena; pass --laptop <ip> to both robots.
+  anywhere: ros2 run coop_mbot coop.sh stop        # zero /cmd_vel on this robot
+
+Options (robots):
+  --skip-map        use the existing ~/maps/arena (robot 1: no exploring; robot 2: no waiting)
+  --pose X Y TH     robot 1's pose on the map with --skip-map (default 0 0 0 = on the origin)
+  --laptop IP       a laptop runs the station; robots add it to their peers
+  --bag NAME        robot 1 records the auction to ~/bags/NAME (MCAP; open it in Foxglove)
+  --euclid          straight-line bids instead of A* on the map
+  --global          find the pose with AMCL global localization: spins and moves a little
+                    (robot 1: with --skip-map). SPIN=<rad/s> start spin speed (0.6),
+                    RADIUS=<m> how far it may move from where you put it (0.3)
+  INFLATION=<m>     mapping: keep the robot centre this far from walls (default 0.20)
+
+Ctrl+C stops everything this script started and sends a zero /cmd_vel.
+x, y in metres, theta in radians (0 = +x, 1.57 = +y), all in the map frame = robot 1's
+start pose when it mapped. Logs of background parts: ~/.ros/coop_logs/.
+EOF
+}
 
 set -u
 BRINGUP=${BRINGUP:-$HOME/mbot_launch/mbot_omni_bringup.launch.py}
@@ -219,7 +221,7 @@ while [[ $# -gt 0 ]]; do
         --euclid)   COST=euclid ;;
         --global)   GLOBAL=1 ;;
         --pose)     POSE=("${2:?}" "${3:?}" "${4:?}"); shift 3 ;;
-        -h|--help)  sed -n '2,29p' "$0"; exit 0 ;;
+        -h|--help)  usage; exit 0 ;;
         *)          POS+=("$1") ;;
     esac
     shift
@@ -312,9 +314,9 @@ stop)
     zero_cmd_vel; say "sent a zero /cmd_vel"
     ;;
 -h|--help)
-    sed -n '2,29p' "$0"
+    usage
     ;;
 *)
-    sed -n '2,29p' "$0"; exit 1
+    usage; exit 1
     ;;
 esac
