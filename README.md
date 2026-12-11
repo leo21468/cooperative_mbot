@@ -10,7 +10,7 @@ The repository holds three ROS 2 (Jazzy) packages that we wrote: 3 C++ nodes, 5 
 
 - [System overview](#system-overview)
 - [Repository layout](#repository-layout)
-- [How the code meets each requirement](#how-the-code-meets-each-requirement)
+- [Code walkthrough](#code-walkthrough)
   - [1. Original ROS 2 package](#1-original-ros-2-package)
   - [2. ROS 2 package integration](#2-ros-2-package-integration)
   - [3. Custom interface types](#3-custom-interface-types)
@@ -122,7 +122,7 @@ cooperative_mbot/
 | [config/controller.yaml](coop_mbot/config/controller.yaml) | Controller gains, speed limits and tolerances |
 | [config/amcl.yaml](coop_mbot/config/amcl.yaml) | AMCL parameters for the omni base |
 
-## How the code meets each requirement
+## Code walkthrough
 
 ### 1. Original ROS 2 package
 
